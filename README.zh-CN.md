@@ -6,7 +6,9 @@
 
 选择安装教程或常见问题，模拟访问、复制代码、导出统计卡片。演示使用虚构数据，不发送计数请求。
 
-[![Counting · 在线演示](https://w-world-labs.github.io/counting-rust/card.zh-CN.svg)](https://w-world-labs.github.io/counting-rust/)
+[![GitHub Stars · Counting](https://w-world-labs.github.io/counting-rust/github.zh-CN.svg)](https://github.com/W-World-Labs/counting-rust/stargazers)
+
+[给你的 README 添加动态卡片](docs/GITHUB-CARD.zh-CN.md)
 
 [下载程序](https://github.com/W-World-Labs/counting-rust/releases/latest) · [部署与运维](OPERATIONS.md) · [分享使用案例](https://github.com/W-World-Labs/counting-rust/issues/new?template=showcase.md) · [MIT](LICENSE)
 

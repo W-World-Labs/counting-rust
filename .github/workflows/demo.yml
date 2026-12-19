@@ -1,5 +1,7 @@
 name: Interactive demo
 on:
+  schedule:
+    - cron: '17 * * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -7,6 +9,7 @@ on:
       - 'demo/**'
       - 'src/web/tools.*'
       - 'scripts/demo.py'
+      - 'scripts/github_card.py'
       - '.github/workflows/demo.yml'
 
 permissions:
@@ -27,6 +30,11 @@ jobs:
           node --check demo/demo.js
           node --check src/web/tools.js
           python3 scripts/demo.py _site
+      - name: Refresh README metrics
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COUNTING_REPORT: ${{ vars.COUNTING_REPORT }}
+        run: python3 scripts/github_card.py _site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
