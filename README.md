@@ -111,6 +111,20 @@ location / {
 
 Rust 用只读内存映射加载索引。更新时请将新文件写到同一文件系统的临时路径，校验后使用原子重命名替换。禁止直接截断或覆盖映射中的文件。常驻模式还需要重启以加载新文件。
 
+## Release benchmark
+
+在独立源码仓库根目录执行下列命令。基准测试另需 Python 3.9+、Node.js 20+、redis-server 和 redis-cli，均只用于测试。程序会使用临时目录、随机本机端口和独立的 Redis Unix socket。
+
+```sh
+cargo build --release --locked --bin counting-rust --example verify_ledger
+python3 test/release.py
+python3 scripts/benchmark.py target/release/counting-rust target/release/examples/verify_ledger Benchmark.md
+```
+
+每次推送正式版本标签（如 `v2.2.0`）时，GitHub Actions 的 **Release benchmark** 会用该标签的源码构建 Rust 服务，测首页与图片在 1、10、32 并发下的吞吐和延迟。每种模式测三轮。重启存储并核对所有请求 ID、方法、路径、状态码和 PV 后，工作流才会创建或更新草稿中的 Benchmark 表格。原有说明会保留。分支上手动运行只生成测试报告。
+
+发布者上传三个系统压缩包和 `SHA256SUMS`，确认草稿后运行 `gh workflow run release-benchmark.yml --ref v2.2.0 -f publish=true`，将示例标签换成待发布版本。工作流复测、下载校验压缩包并更新表格，任何一步失败均不会通过该工作流发布。已发布的版本不会自动改写。直接在 GitHub 网页手动发布会绕过这项检查。
+
 ## 仪表盘与接口
 
 本仓附带构建好的 `src/shared/ui.json`，不含运行配置和访问数据。改动页面、样式或翻译后，在项目根目录运行 `python3 scripts/prepare.py --bundle` 并提交更新后的前端包。Node.js 重启服务以加载变更，Rust 重新编译。界面提供简体中文和英文，切换语言不会重新记录 PV。
