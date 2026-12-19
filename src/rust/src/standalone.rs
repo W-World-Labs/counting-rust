@@ -21,21 +21,8 @@ struct Operation {
 }
 pub struct Store(mpsc::Sender<Operation>);
 
-fn batch_limit(value: Option<&str>) -> std::result::Result<u64, Error> {
-    match value.unwrap_or("64").parse::<u64>() {
-        Ok(mib @ 8..=64) => Ok(mib * 1024 * 1024),
-        _ => Err("Expected COUNTING_REDB_BATCH_MIB between 8 and 64".into()),
-    }
-}
-
-#[test]
-fn batch_limit_is_bounded() {
-    assert_eq!(batch_limit(None).unwrap(), 64 << 20);
-    assert_eq!(batch_limit(Some("8")).unwrap(), 8 << 20);
-    for bad in ["", "7", "65", "-1", "18446744073709551615"] {
-        assert!(batch_limit(Some(bad)).is_err());
-    }
-}
+#[path = "capacity.rs"]
+mod capacity;
 
 impl Store {
     pub fn open(dir: &std::path::Path) -> std::result::Result<(Self, String), Error> {
@@ -47,11 +34,10 @@ impl Store {
             Ok("everysec") | Err(env::VarError::NotPresent) => false,
             _ => return Err("Expected COUNTING_REDB_SYNC=everysec or always".into()),
         };
-        let limit = match env::var("COUNTING_REDB_BATCH_MIB") {
-            Ok(value) => batch_limit(Some(&value))?,
-            Err(env::VarError::NotPresent) => batch_limit(None)?,
-            Err(err) => return Err(err.into()),
-        };
+        let capacity::Budget {
+            cache,
+            batch: limit,
+        } = capacity::detect()?;
         let path = dir.join("counting.redb");
         if !path.try_exists()?
             && (dir.join("counting.flushing").try_exists()?
@@ -74,7 +60,7 @@ impl Store {
             }
             Err(e) => return Err(e.into()),
         }
-        let db = Database::create(path)?;
+        let db = Database::builder().set_cache_size(cache).create(path)?;
         let tx = db.begin_write()?;
         let key = {
             let mut table = tx.open_table(DATA)?;

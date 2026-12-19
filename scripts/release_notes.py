@@ -18,6 +18,8 @@ def merge(body, report, tag):
         raise ValueError("Expected a stable version tag")
     if (
         f"Counting Rust {tag} ·" not in report
+        or "### Test configuration" not in report
+        or "### Reference tests" not in report
         or "77,472 / 77,472 requests verified" not in report
         or len(re.findall(r"^\| (?:redb|Redis) ·", report, re.M)) != 24
     ):

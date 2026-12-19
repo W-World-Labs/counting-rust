@@ -7,6 +7,7 @@ import time
 import socket
 import json
 import sys
+import os
 import platform
 import re
 from pathlib import Path
@@ -51,7 +52,48 @@ def ready(p, addr):
     raise Exception("timeout")
 
 
-def measure(mode, trial, exe, verify):
+def hardware(pid):
+    # Publish counts only. No CPU model, hostname, IP, device ID or raw logs.
+    count = len(os.sched_getaffinity(pid)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+    nodes = len(list(Path("/sys/devices/system/node").glob("node[0-9]*")))
+    ram = None
+    if hasattr(os, "sysconf"):
+        try:
+            ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        except (ValueError, OSError):
+            pass
+    return count, nodes or None, round(ram / (1 << 30), 1) if ram and ram > 0 else None
+
+
+def configuration(samples):
+    rows = ["### Test configuration", "",
+            "| Backend | Allowed logical CPUs | Visible NUMA nodes | Host RAM GiB | HTTP workers | Cache ceiling MiB | Early checkpoint MiB |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+    for name in ("Standalone", "Redis"):
+        subset = [s[1:] for s in samples if s[0] == name]
+        if not subset:
+            raise ValueError("Missing configuration")
+        def span(col):
+            values = sorted(set(v for v in col if v is not None))
+            if not values:
+                return "—"
+            return str(values[0]) if len(values) == 1 else f"{values[0]}–{values[-1]}"
+        rows.append("| " + name + " | " + " | ".join(map(span, zip(*subset))) + " |")
+    rows.extend(["", "One service process per trial. Host RAM is OS-visible memory, not a container guarantee. "
+                 "Cache and checkpoint columns show startup settings for asynchronous Standalone runs. "
+                 "Strict commits bypass the checkpoint threshold. Ranges cover the observed trials."])
+    return "\n".join(rows)
+
+
+def read_settings(text):
+    workers = re.search(r"^Counting HTTP workers=(\d+)$", text, re.M)
+    limits = re.search(r"^Counting redb cache_mib=(\d+) batch_mib=(\d+) instances=1$", text, re.M)
+    if not workers or not limits:
+        raise ValueError("Missing Standalone settings")
+    return int(workers[1]), int(limits[1]), int(limits[2])
+
+
+def measure(mode, trial, exe, verify, configs):
     with tempfile.TemporaryDirectory(dir="/tmp") as d, contextlib.ExitStack() as stack:
         red = mode in ("redb", "strict")
         sock = d + "/redis.sock"
@@ -109,8 +151,14 @@ def measure(mode, trial, exe, verify):
             run(exe, "init", env=env)
         ids = {}
         results = []
-        with process([exe] + (["standalone"] if red else []), env=env) as p:
+        startup = stack.enter_context(tempfile.TemporaryFile(mode="w+"))
+        with process([exe] + (["standalone"] if red else []), env=env, stderr=startup) as p:
             ready(p, ("127.0.0.1", port))
+            if mode == "redb":
+                startup.seek(0)
+                configs.append(("Standalone", *hardware(p.pid), *read_settings(startup.read())))
+            elif mode == "everysec":
+                configs.append(("Redis", *hardware(p.pid), 2, None, None))
             for c, n in LOADS.items():
                 for route in ["home", "image"] if trial % 2 else ["image", "home"]:
                     w = max(50, c * 4)
@@ -185,12 +233,14 @@ def benchmark(exe, verify):
     redis = re.search(r"v=([0-9.]+)", run("redis-server", "--version"))[1]
     node = run("node", "--version").strip()
     environment = f"Counting Rust v{version} · {platform.system()} {platform.machine()} · Redis {redis} (Unix socket) · Node.js {node} load generator"
+    configs = []
     modes = list(MODES)
     results = []
     for i in range(3):
         for mode in modes[i:] + modes[:i]:
-            results.extend(measure(mode, i + 1, exe, verify))
-    return render(results, environment)
+            results.extend(measure(mode, i + 1, exe, verify, configs))
+    reference = Path(__file__).resolve().parents[1] / "docs/SCALING.md"
+    return render(results, environment + "\n\n" + configuration(configs)) + "\n" + reference.read_text()
 
 
 if __name__ == "__main__":
