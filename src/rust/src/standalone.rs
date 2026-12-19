@@ -101,7 +101,7 @@ impl Store {
                 }
                 while let Some(first) = recv.blocking_recv() {
                     let mut batch = vec![first];
-                    while batch.len() < 32 {
+                    while batch.len() < 64 {
                         let Ok(next) = recv.try_recv() else { break };
                         batch.push(next);
                     }

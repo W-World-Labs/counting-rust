@@ -171,25 +171,49 @@ impl Batch<'_> {
             }
         };
         let old = self.check(&key)?;
-        let mut n = 0;
-        let mut next = 0;
-        for (who, t) in self.rows(&key)? {
-            if who == member {
-                continue;
+        let pixel = !read && !member.is_empty() && scope != "@";
+        let cached = if pixel {
+            self.live.get(scope).copied()
+        } else {
+            None
+        };
+        let (mut n, mut next) = if let Some((n, next)) = cached {
+            // First scan already pruned expired entries. Exclude this visitor
+            // before refreshing them, just like the full scan below.
+            match self.get(&key, member)? {
+                Some(t) => {
+                    let when = t.parse::<i64>()?;
+                    if when == now {
+                        return Ok(Value::Null);
+                    }
+                    (n - 1, next - usize::from(when > minute * 60000))
+                }
+                None => (n, next),
             }
-            let when = t.parse::<i64>()?;
-            if when <= now - 60000 {
-                self.delete(&key, &who);
-                continue;
+        } else {
+            let (mut n, mut next) = (0, 0);
+            for (who, t) in self.rows(&key)? {
+                if who == member {
+                    continue;
+                }
+                let when = t.parse::<i64>()?;
+                if when <= now - 60000 {
+                    self.delete(&key, &who);
+                    continue;
+                }
+                n += 1;
+                next += usize::from(when > minute * 60000);
             }
-            n += 1;
-            next += usize::from(when > minute * 60000);
-        }
+            (n, next)
+        };
         if !member.is_empty() {
             self.put(&key, member, now);
             self.expire(&key, 61, old);
             n += 1;
             next += usize::from(now > minute * 60000);
+            if pixel {
+                self.live.insert(scope.to_owned(), (n, next));
+            }
         }
         let (mut peak, mut at) = self.pair("peaks", scope)?;
         if n as i64 > peak {

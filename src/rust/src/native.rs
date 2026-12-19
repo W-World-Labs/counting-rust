@@ -13,6 +13,9 @@ struct Batch<'a> {
     pending: &'a Changes,
     frozen: &'a Changes,
     writes: Changes,
+    // All operations in one staged batch share a timestamp. Cache counts only
+    // for pixel scopes, never the separately managed multi-tab homepage.
+    live: HashMap<String, (usize, usize)>,
     ms: i64,
     sec: i64,
 }
@@ -29,6 +32,7 @@ pub(super) fn stage(
         pending,
         frozen,
         writes: Changes::new(),
+        live: HashMap::new(),
         ms,
         sec: ms / 1000,
     };
@@ -79,6 +83,16 @@ impl Batch<'_> {
     }
     fn inc(&mut self, key: &str, name: &str) -> Db<i64> {
         let k = field(key, name);
+        if let Some(Some(value)) = self.writes.get_mut(&k) {
+            use std::fmt::Write;
+            let next = value
+                .parse::<i64>()?
+                .checked_add(1)
+                .ok_or("counter overflow")?;
+            value.clear();
+            write!(value, "{next}")?;
+            return Ok(next);
+        }
         let old = self
             .lookup(&k)?
             .map(|s| s.parse::<i64>())
@@ -314,6 +328,7 @@ mod tests {
             pending: &empty,
             frozen: &empty,
             writes: Changes::new(),
+            live: HashMap::new(),
             ms: 1800000000123,
             sec: 1800000000,
         };
@@ -386,6 +401,22 @@ mod tests {
         })
     }
 
+    #[test]
+    fn pixel_counts_match_fresh_scans_within_batch() -> Db<()> {
+        with_batch(|b| {
+            b.put("live:x", "expired", b.ms - 60000);
+            b.put("live:x", "previous", b.ms - 5000);
+            for (member, n, next) in [("a", 2, 1), ("a", 2, 1), ("previous", 2, 2), ("b", 3, 3)] {
+                b.online("x", member, false)?;
+                assert_eq!(b.live["x"], (n, next));
+                assert_eq!(b.online("x", "", true)?["online"], n);
+            }
+            b.online("y", "a", false)?;
+            assert_eq!(b.live["y"], (1, 1));
+            assert_eq!(b.online("x", "", true)?["peak"], 3);
+            Ok(())
+        })
+    }
     #[test]
     fn visible_tabs_and_expiring_telemetry() -> Db<()> {
         with_batch(|b| {
