@@ -1,6 +1,6 @@
 [package]
 name = "counting-rust"
-version = "2.1.0"
+version = "2.2.0"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -23,7 +23,6 @@ url = "2"
 flate2 = "1"
 memmap2 = "0.9"
 redb = "5.0.1"
-mlua = { version = "0.11", features = ["lua51", "vendored", "serialize"] }
 
 [[bin]]
 name = "counting-rust"

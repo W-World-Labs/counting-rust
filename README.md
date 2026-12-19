@@ -22,25 +22,25 @@ Single executable with an embedded dashboard and redb. [Download](https://github
 
 打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)。访问 [/a/demo.gif](http://127.0.0.1:8080/a/demo.gif) 后打开 [/r/demo](http://127.0.0.1:8080/r/demo) 看结果。需要密码时先在首页创建私密项目，首次直接访问图片会创建公开项目。
 
-- 一个可执行文件内含双语前端、HTTP 服务、Lua 规则引擎和 redb。运行无需 Redis、Node.js、Python 或外部 Lua。IP 索引和地图按需另装，见[离线数据](docs/SETUP.md)。
+- 一个可执行文件内含双语前端、HTTP 服务和 redb。Standalone 直接在 Rust 中处理统计和权限，不依赖 Redis、Node.js、Python 或 Lua。IP 索引和地图按需另装，见[离线数据](docs/SETUP.md)。
 - 首次运行自动创建工作目录下的 `counting-data/counting.redb`，密钥也保存在库内。以后从同一目录启动，或固定 `COUNTING_DATA` 为私有目录的绝对路径。不要把数据库放在公开目录或提交到 Git。
 - 默认只监听本机。用 `PORT=9090 ./counting-rust standalone` 改端口。公网使用下文的 HTTPS 反向代理，设置 `COUNTING_ORIGIN=https://stats.example.org` 并换成自己的域名。查看命令和版本可运行 `--help`、`--version`。
 - 一份库限一个常驻进程，使用本地磁盘。服务将排队的存储操作按最多 32 个一批提交，成功追加恢复日志或同步提交数据库后才返回请求 ID。明细滚动保留 5 万条，聚合可持续增长。请监控磁盘余量和 503。UV 采用 1024 个寄存器的 HyperLogLog 估算。
 - 备份或升级时先停服，将整个数据目录安全复制到别处。恢复时停服，在空目录还原备份，确保目录权限 0700、数据库权限 0600，指定该目录重启并核对报告。数据库没有加密，备份也需要访问控制。
 - 单机数据与 Redis 相互独立，不会自动迁移、同步或在故障时互相切换。跨语言共享和 CGI 使用 Redis 模式。
 
-## 2.1 持久化与升级
+## 2.2 持久化与升级
 
 默认 `COUNTING_REDB_SYNC=everysec`。首页和图片各用一次操作更新 PV、聚合和请求明细。内存合并同一键的多次修改，查询可立即读取最新状态。后台约每秒将变更提交到 redb，恢复日志累计到 8 MiB 时提前提交。写入跟不上时服务会等待，避免无限积压。
 
 - 普通请求成功前会向本地 `counting.wal` 追加带完整性校验的变更。此时操作系统可能仍在缓存写入。进程被强制终止后，下次启动会先恢复 `counting.flushing` 和 `counting.wal`，再开放 HTTP 服务。不要手动删除这两个文件。它们可能包含与数据库相同的敏感信息。
 - 突然掉电或整机崩溃可能丢失最近约一秒的数据。繁忙或故障磁盘可能延长这个窗口。需要在每批响应前等待 redb 持久化时，使用 `COUNTING_REDB_SYNC=always ./counting-rust standalone`。创建项目、调整统计点、授权、锁定和令牌变更始终等待同步提交。
 - 完整日志帧校验失败时启动中止。写入或后台提交失败时检查标准错误、HTTP 503 和 X-Request-Lost，保留整个目录供恢复。请先解决磁盘问题再重启。
-- 从 2.0 升级前，先停服并备份整个目录。沿用原目录即可。2.0 默认同步提交，升级后如需保留此前的持久性请选择 `always`。使用 SIGTERM 或 Ctrl+C 让 2.1 排空请求并完成最后一次提交。降级前须用 2.1 完成恢复和正常停服，2.0 不会重放恢复日志。
+- 从 2.0 或 2.1 升级前，先停服并备份整个目录。沿用原目录即可。2.0 默认同步提交，升级后如需保留此前的持久性请选择 `always`。使用 SIGTERM 或 Ctrl+C 让 2.2 排空请求并完成最后一次提交。降级前须用 2.2 完成恢复和正常停服，2.0 不会重放恢复日志。
 
 ## 源码构建
 
-macOS 或 Linux 需要 Rust 1.98 或兼容工具链、C 编译器和归档工具。独立源码包在根目录运行以下命令。
+macOS 或 Linux 需要 Rust 1.98 或兼容工具链及平台链接器。独立源码包在根目录运行以下命令。
 
 ```sh
 cargo test --locked
@@ -53,7 +53,7 @@ Python 3 仅用于测试及重新生成前端。预编译包可直接运行。
 
 ## Redis 共享模式
 
-本模式需要 Redis 6.2 及以上。先使用上面的构建命令生成程序，或将下文的 `./target/release/counting-rust` 换成已下载的可执行文件路径。
+本模式需要 Redis 6.2 及以上，继续使用 Redis 服务器执行共享 Lua 脚本。Rust 二进制不再嵌入 Lua 解释器。先使用上面的构建命令生成程序，或将下文的 `./target/release/counting-rust` 换成已下载的可执行文件路径。
 
 ```sh
 export COUNTING_DATA="$HOME/counting-data"

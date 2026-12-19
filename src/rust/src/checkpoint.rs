@@ -47,7 +47,8 @@ pub(super) fn apply(db: &Database, changes: &Changes, seq: u64) -> Check<()> {
 }
 
 pub(super) struct Memory {
-    pub db: Arc<Database>,
+    db: Arc<Database>,
+    pub view: View,
     dir: PathBuf,
     mac: Hmac<Sha256>,
     seq: u64,
@@ -111,6 +112,7 @@ impl Memory {
         }
         let journal = private_file(&dir.join(WAL))?;
         Ok(Self {
+            view: db.begin_read()?.open_table(DATA)?,
             db: Arc::new(db),
             dir,
             mac,
@@ -130,6 +132,7 @@ impl Memory {
             if !matches!(worker.join(), Ok(true)) {
                 return Err("Standalone checkpoint failed".into());
             }
+            self.view = self.db.begin_read()?.open_table(DATA)?;
             self.frozen = Arc::default();
         }
         Ok(())
@@ -178,7 +181,9 @@ impl Memory {
         if self.strict || urgent {
             self.checkpoint(true)?;
             self.seq += 1;
-            return apply(&self.db, &changes, self.seq);
+            apply(&self.db, &changes, self.seq)?;
+            self.view = self.db.begin_read()?.open_table(DATA)?;
+            return Ok(());
         }
         self.seq += 1;
         let mut frame = vec![0; 64];

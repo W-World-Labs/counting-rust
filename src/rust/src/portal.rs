@@ -96,62 +96,69 @@ pub fn shell(
         None => "访问概览".into(),
     };
     let report = tag.is_some();
-    let html = UI[if technical {
-        "performance.html"
-    } else {
-        "console.html"
-    }]
-    .replace("__NONCE__", &h.nonce)
-    .replace(
-        "__MODE__",
-        if secured {
-            "report secured"
-        } else if report {
-            "report"
+    let render = || {
+        UI[if technical {
+            "performance.html"
         } else {
-            "overview"
-        },
-    )
-    .replace(
-        "__RUNTIME__",
-        if technical {
-            if app.database() == "redb" {
-                "C / Rust × redb"
+            "console.html"
+        }]
+        .replace(
+            "__MODE__",
+            if secured {
+                "report secured"
+            } else if report {
+                "report"
             } else {
-                "C / Rust × Redis"
-            }
-        } else if secured {
-            "密码保护 · 已解锁"
-        } else if report {
-            "公开报告"
-        } else {
-            "实时统计"
-        },
-    )
-    .replace("__CHANNELS__", if report { "" } else { "hidden" })
-    .replace(
-        "__NAV__",
-        if report {
-            "图片报告"
-        } else if technical {
-            "请求分类"
-        } else {
-            ""
-        },
-    )
-    .replace(
-        "__CAPTION__",
-        if technical {
-            "请求耗时、服务吞吐与运行状态"
-        } else if secured {
-            "图片访问与来源统计 · 私密报告"
-        } else if report {
-            "图片访问与来源统计 · 公开报告"
-        } else {
-            "首页访问统计 · 每 12 秒更新在线趋势与地区分布"
-        },
-    )
-    .replace("__TITLE__", &title);
+                "overview"
+            },
+        )
+        .replace(
+            "__RUNTIME__",
+            if technical {
+                if app.database() == "redb" {
+                    "C / Rust × redb"
+                } else {
+                    "C / Rust × Redis"
+                }
+            } else if secured {
+                "密码保护 · 已解锁"
+            } else if report {
+                "公开报告"
+            } else {
+                "实时统计"
+            },
+        )
+        .replace("__CHANNELS__", if report { "" } else { "hidden" })
+        .replace(
+            "__NAV__",
+            if report {
+                "图片报告"
+            } else if technical {
+                "请求分类"
+            } else {
+                ""
+            },
+        )
+        .replace(
+            "__CAPTION__",
+            if technical {
+                "请求耗时、服务吞吐与运行状态"
+            } else if secured {
+                "图片访问与来源统计 · 私密报告"
+            } else if report {
+                "图片访问与来源统计 · 公开报告"
+            } else {
+                "首页访问统计 · 每 12 秒更新在线趋势与地区分布"
+            },
+        )
+        .replace("__TITLE__", &title)
+    };
+    static OVERVIEW: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let html = if !technical && !report {
+        OVERVIEW.get_or_init(render).replace("__NONCE__", &h.nonce)
+    } else {
+        render().replace("__NONCE__", &h.nonce)
+    };
     let mut r = encoded(h, "text/html; charset=utf-8", html.into_bytes(), 0)?;
     if !report && !technical && session(app, h).is_none() {
         let key = &id()[..32];

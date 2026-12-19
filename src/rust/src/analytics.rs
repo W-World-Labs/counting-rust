@@ -155,7 +155,7 @@ pub fn referer(s: &str) -> String {
     }
     "none".to_owned()
 }
-pub fn dimensions(app: &App, h: &mut Hit) -> Value {
+pub fn dimensions(app: &App, h: &mut Hit) {
     let ip = match h.ip {
         IpAddr::V4(v) => v.octets().to_vec(),
         IpAddr::V6(v) => v.octets().to_vec(),
@@ -320,9 +320,9 @@ pub fn dimensions(app: &App, h: &mut Hit) -> Value {
     h.tick("city");
     let time = Utc::now();
     let dims = json!({"country":country,"asn":asn,"traffic":traffic,"browser":browser,"os":os,"device":device,"language":language,"source":source,"channel":channel,"client":if auto{"疑似自动化"}else if ua.is_empty(){"未知"}else{"普通客户端"},"network":if ip.len()==4{"IPv4"}else{"IPv6"},"protocol":h.protocol,"transport":"HTTPS","context":context,"access":access,"exit":exit,"locality":locality,"day":time.format("%F").to_string(),"hour":time.format("%H").to_string(),"weekday":time.format("%u").to_string()});
-    h.detail = json!({"dimensions":dims,"accept":h.h("accept"),"encoding":h.h("accept-encoding"),"platform":h.h("sec-ch-ua-platform"),"brands":h.h("sec-ch-ua"),"mobile":h.h("sec-ch-ua-mobile"),"fetch_mode":h.h("sec-fetch-mode"),"fetch_site":h.h("sec-fetch-site"),"view":params.contains_key("view")});
+    h.detail = json!({"accept":h.h("accept"),"encoding":h.h("accept-encoding"),"platform":h.h("sec-ch-ua-platform"),"brands":h.h("sec-ch-ua"),"mobile":h.h("sec-ch-ua-mobile"),"fetch_mode":h.h("sec-fetch-mode"),"fetch_site":h.h("sec-fetch-site"),"view":params.contains_key("view")});
+    h.detail["dimensions"] = dims;
     h.tick("detail");
-    dims
 }
 
 #[cfg(test)]

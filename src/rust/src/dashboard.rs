@@ -191,7 +191,8 @@ pub async fn render(app: &App, h: &mut Hit, tag: Option<&str>, api: bool) -> Res
         ));
     } else {
         h.kind = "page".into();
-        h.home = Some(analytics::dimensions(app, h));
+        analytics::dimensions(app, h);
+        h.home = true;
         h.tick("dimensions");
         return portal::shell(app, h, None, false, false);
     }

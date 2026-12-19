@@ -1,5 +1,12 @@
 # Counting Rust
 
+## 2.2.0 · 2026-12-19
+
+- Standalone now runs counting, time series, reports, presence, permissions and error telemetry in native Rust. The embedded Lua interpreter and its build dependencies have been removed. Redis still executes the shared script on the server.
+- The local writer receives structured dimensions directly. The homepage reuses its static template while keeping the nonce and session unique per request.
+- 本地存储沿用原有 redb 键格式和恢复日志。升级前请停服并备份整个目录。默认每秒刷盘，需同步持久化时设置 `COUNTING_REDB_SYNC=always`。
+- 性能表格见 GitHub Release。不同系统、文件系统和并发下的成绩会有差异。
+
 ## 2.1.0 · 2026-12-19
 
 - Standalone now serves reads from in-memory changes and checkpoints them in the background. It appends a recovery journal before acknowledging requests. Keep the entire private data directory together.

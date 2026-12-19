@@ -288,8 +288,8 @@ struct Hit {
     referer: String,
     kind: String,
     path: String,
-    home: Option<Value>,
-    pixel: Option<(String, String, Value)>,
+    home: bool,
+    pixel: Option<(String, String)>,
     detail: Value,
     last: Instant,
     t: Value,
@@ -352,7 +352,7 @@ async fn handle(
         protocol: format!("{:?}", parts.version),
         kind: "other".into(),
         path: "/[other]".into(),
-        home: None,
+        home: false,
         pixel: None,
         detail: json!({}),
         t: json!({}),
@@ -385,29 +385,51 @@ async fn handle(
     entry
         .as_object_mut()
         .unwrap()
-        .extend(h.detail.as_object().unwrap().clone());
+        .extend(std::mem::take(h.detail.as_object_mut().unwrap()));
     let log = entry.to_string();
     let trace =
         json!({"at":now,"status":status,"worker":app.worker,"t":h.t.to_string()}).to_string();
-    let stored = if let Some(dims) = &h.home {
+    // Only Redis needs encoded dimensions. The local writer receives the
+    // owned object and log directly, without a JSON round trip.
+    let stored = if let Storage::Local(store) = &app.storage {
+        let dims = entry["dimensions"].take();
+        let op = if h.home {
+            "home"
+        } else if h.pixel.is_some() {
+            "pixel"
+        } else {
+            "log"
+        };
+        let mut args = vec![op.into(), "C".into(), h.kind.clone(), log, trace];
+        if let Some((tag, point)) = &h.pixel {
+            args.extend([
+                h.member(&app, tag),
+                point.clone(),
+                h.member(&app, "new-project"),
+            ]);
+        } else if h.home {
+            args.push(h.member(&app, "@"));
+        }
+        store.submit(args, dims).await
+    } else if h.home {
         app.store(&[
             "home",
             "C",
             "page",
             &log,
             &trace,
-            &dims.to_string(),
+            &entry["dimensions"].to_string(),
             &h.member(&app, "@"),
         ])
         .await
-    } else if let Some((tag, point, dims)) = &h.pixel {
+    } else if let Some((tag, point)) = &h.pixel {
         app.store(&[
             "pixel",
             "C",
             &h.kind,
             &log,
             &trace,
-            &dims.to_string(),
+            &entry["dimensions"].to_string(),
             &h.member(&app, tag),
             point,
             &h.member(&app, "new-project"),
@@ -544,8 +566,8 @@ async fn route(app: &Arc<App>, h: &mut Hit, body: &[u8]) -> Result<Response> {
             h.kind = "image-head".into();
         } else {
             h.kind = format!("image:{}:~{}", tag, h.referer);
-            let dims = analytics::dimensions(app, h);
-            h.pixel = Some((tag.into(), point.into(), dims));
+            analytics::dimensions(app, h);
+            h.pixel = Some((tag.into(), point.into()));
         }
         let mut res=reply(200,"image/gif",hex::decode("47494638396101000100800000000000ffffff21f90401000000002c00000000010001000002024401003b").unwrap());
         set(&mut res, "cross-origin-resource-policy", "cross-origin");
