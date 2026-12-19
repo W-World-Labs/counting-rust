@@ -122,7 +122,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         }
         Some("--help" | "-h") => {
             println!(
-                "counting-rust standalone    Start local redb service at http://127.0.0.1:8080 (./counting-data)\ncounting-rust init          Initialize an empty Redis database\ncounting-rust               Serve with configured Redis\nSettings: PORT, COUNTING_DATA, COUNTING_ORIGIN, COUNTING_TRUST_PROXY"
+                "counting-rust standalone    Start local redb service at http://127.0.0.1:8080 (./counting-data)\ncounting-rust init          Initialize an empty Redis database\ncounting-rust               Serve with configured Redis\nSettings: PORT, COUNTING_DATA, COUNTING_ORIGIN, COUNTING_TRUST_PROXY, COUNTING_REDB_SYNC=everysec|always"
             );
             return Ok(());
         }
@@ -243,14 +243,27 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     }
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     println!("Counting Rust listening on {}", listener.local_addr()?);
-    axum::serve(
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut term = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let server = axum::serve(
         listener,
         Router::new()
             .fallback(handle)
-            .with_state(state)
+            .with_state(state.clone())
             .into_make_service_with_connect_info::<SocketAddr>(),
     )
-    .await?;
+    .with_graceful_shutdown(async move {
+        tokio::select! {_=term.recv()=>(),_=interrupt.recv()=>()}
+    })
+    .await;
+    if let Storage::Local(store) = &state.storage {
+        store
+            .store(&[])
+            .await
+            .map_err(|_| "Standalone checkpoint failed")?;
+    }
+    server?;
     Ok(())
 }
 fn read_key(path: &std::path::Path) -> std::io::Result<String> {
@@ -275,6 +288,7 @@ struct Hit {
     referer: String,
     kind: String,
     path: String,
+    home: Option<Value>,
     pixel: Option<(String, String, Value)>,
     detail: Value,
     last: Instant,
@@ -338,6 +352,7 @@ async fn handle(
         protocol: format!("{:?}", parts.version),
         kind: "other".into(),
         path: "/[other]".into(),
+        home: None,
         pixel: None,
         detail: json!({}),
         t: json!({}),
@@ -374,7 +389,18 @@ async fn handle(
     let log = entry.to_string();
     let trace =
         json!({"at":now,"status":status,"worker":app.worker,"t":h.t.to_string()}).to_string();
-    let stored = if let Some((tag, point, dims)) = &h.pixel {
+    let stored = if let Some(dims) = &h.home {
+        app.store(&[
+            "home",
+            "C",
+            "page",
+            &log,
+            &trace,
+            &dims.to_string(),
+            &h.member(&app, "@"),
+        ])
+        .await
+    } else if let Some((tag, point, dims)) = &h.pixel {
         app.store(&[
             "pixel",
             "C",

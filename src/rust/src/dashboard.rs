@@ -191,17 +191,8 @@ pub async fn render(app: &App, h: &mut Hit, tag: Option<&str>, api: bool) -> Res
         ));
     } else {
         h.kind = "page".into();
-        let dims = analytics::dimensions(app, h);
-        app.store(&[
-            "hit",
-            "@",
-            &h.referer,
-            &dims.to_string(),
-            &h.member(app, "@"),
-            "shell",
-        ])
-        .await?;
-        h.tick("redis");
+        h.home = Some(analytics::dimensions(app, h));
+        h.tick("dimensions");
         return portal::shell(app, h, None, false, false);
     }
     data["stats"] = stats(&data["rows"]);

@@ -1,5 +1,12 @@
 # Counting Rust
 
+## 2.1.0 · 2026-12-19
+
+- Standalone now serves reads from in-memory changes and checkpoints them in the background. It appends a recovery journal before acknowledging requests. Keep the entire private data directory together.
+- The default changed from synchronous commits to `COUNTING_REDB_SYNC=everysec`. Power loss can lose recent writes. Use `COUNTING_REDB_SYNC=always` for synchronous commits before acknowledgement.
+- Both Rust backends now update homepage counters and the request ledger together. Image counting stays atomic. Redis deployments keep their configured AOF policy.
+- 新增后台批量落盘、进程异常退出恢复和正常停服排空。升级前请停服备份。严格同步模式、恢复文件与降级步骤见 README。
+
 ## 2.0.0 · 2026-12-19
 
 - First stable release. Run `./counting-rust standalone` for the embedded dashboard and a local redb database. No setup command, Redis, external Lua interpreter or web server is required.

@@ -1,7 +1,11 @@
 // Execute the same, compile-time Counting operations against a private redb file.
 // A single writer owns Lua. No request text is ever compiled or loaded as code.
 use super::*;
+#[path = "checkpoint.rs"]
+mod checkpoint;
+use checkpoint::{Changes, Memory};
 use mlua::{Function, Lua, LuaSerdeExt};
+use redb::ReadableDatabase;
 use redb::{Database, ReadableTable, TableDefinition};
 use tokio::sync::{mpsc, oneshot};
 
@@ -18,7 +22,18 @@ impl Store {
         if dir.join("presence.key").try_exists()? || dir.join("redis.sock").try_exists()? {
             return Err("Use a separate Standalone directory".into());
         }
+        let strict = match env::var("COUNTING_REDB_SYNC").as_deref() {
+            Ok("always") => true,
+            Ok("everysec") | Err(env::VarError::NotPresent) => false,
+            _ => return Err("Expected COUNTING_REDB_SYNC=everysec or always".into()),
+        };
         let path = dir.join("counting.redb");
+        if !path.try_exists()?
+            && (dir.join("counting.flushing").try_exists()?
+                || dir.join("counting.wal").try_exists()?)
+        {
+            return Err("Missing counting.redb alongside journal".into());
+        }
         match fs::OpenOptions::new()
             .create_new(true)
             .write(true)
@@ -50,6 +65,7 @@ impl Store {
             }
         };
         tx.commit()?;
+        let mut memory = Memory::open(db, dir.to_owned(), &key, strict)?;
         let (send, mut recv) = mpsc::channel::<Operation>(512);
         let (ready, start) = std::sync::mpsc::channel();
         std::thread::Builder::new()
@@ -66,21 +82,53 @@ impl Store {
                         let Ok(next) = recv.try_recv() else { break };
                         batch.push(next);
                     }
-                    // A failed operation aborts the entire transaction. Never acknowledge
-                    // an individual write before the durable commit has succeeded.
-                    match execute(&db, &lua, &run, &batch) {
-                        Ok(values) => {
-                            for (op, v) in batch.into_iter().zip(values) {
-                                let _ = op.reply.send(Ok(v));
-                            }
-                        }
-                        Err(_) => {
-                            eprintln!("Standalone transaction failed");
-                        }
+                    let urgent = batch.iter().any(|op| {
+                        matches!(
+                            op.args.first().map(String::as_str),
+                            Some("create" | "grant" | "lock" | "issue" | "revoke" | "manage")
+                        )
+                    });
+                    let force = batch.iter().any(|op| op.args.is_empty());
+                    let Ok((changes, values)) = stage(
+                        &memory.db,
+                        &lua,
+                        &run,
+                        &batch,
+                        &memory.pending,
+                        &memory.frozen,
+                    ) else {
+                        eprintln!("Standalone batch aborted");
+                        continue;
+                    };
+                    if memory
+                        .commit(changes, urgent)
+                        .and_then(|_| memory.checkpoint(force))
+                        .is_err()
+                    {
+                        eprintln!("Standalone persistence failed. Check disk and restart.");
+                        return;
                     }
+                    for (op, v) in batch.into_iter().zip(values) {
+                        let _ = op.reply.send(Ok(v));
+                    }
+                }
+                if memory.checkpoint(true).is_err() {
+                    eprintln!("Standalone final checkpoint failed");
                 }
             })?;
         start.recv()?;
+        if !strict {
+            let weak = send.downgrade();
+            tokio::spawn(async move {
+                loop {
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    let Some(tx) = weak.upgrade() else { break };
+                    if Store(tx).store(&["tick"]).await.is_err() {
+                        break;
+                    }
+                }
+            });
+        }
         Ok((Self(send), key))
     }
     pub async fn store(&self, args: &[&str]) -> Result<Value> {
@@ -118,45 +166,90 @@ fn prepare(lua: &Lua) -> mlua::Result<Function> {
     .eval()
 }
 
+#[cfg(test)]
 fn execute(
     db: &Database,
     lua: &Lua,
     run: &Function,
     batch: &[Operation],
 ) -> std::result::Result<Vec<Value>, Error> {
-    let tx = db.begin_write()?;
-    let mut table = tx.open_table(DATA)?;
+    let (changes, values) = stage(db, lua, run, batch, &Changes::new(), &Changes::new())?;
+    checkpoint::apply(db, &changes, 0)?;
+    Ok(values)
+}
+
+// Every operation in the batch sees earlier mutations. On failure the entire
+// staging map is discarded and no journal entry or success reply is produced.
+fn stage(
+    db: &Database,
+    lua: &Lua,
+    run: &Function,
+    batch: &[Operation],
+    pending: &Changes,
+    frozen: &Changes,
+) -> std::result::Result<(Changes, Vec<Value>), Error> {
+    let tx = db.begin_read()?;
+    let table = tx.open_table(DATA)?;
+    let mut changes = Changes::new();
     let result = lua.scope(|scope| {
         let access = scope.create_function_mut(
             |lua, (op, key, val): (String, String, Option<String>)| match op.as_str() {
-                "get" => match table.get(key.as_str()).map_err(mlua::Error::external)? {
-                    Some(v) => Ok(mlua::Value::String(lua.create_string(v.value())?)),
-                    None => Ok(mlua::Value::Boolean(false)),
-                },
-                "put" => {
-                    table
-                        .insert(key.as_str(), val.as_deref().unwrap_or(""))
-                        .map_err(mlua::Error::external)?;
-                    Ok(mlua::Value::Nil)
+                "get" => {
+                    if let Some(v) = changes
+                        .get(&key)
+                        .or_else(|| pending.get(&key))
+                        .or_else(|| frozen.get(&key))
+                    {
+                        return match v {
+                            Some(v) => Ok(mlua::Value::String(lua.create_string(v)?)),
+                            None => Ok(mlua::Value::Boolean(false)),
+                        };
+                    }
+                    match table.get(key.as_str()).map_err(mlua::Error::external)? {
+                        Some(v) => Ok(mlua::Value::String(lua.create_string(v.value())?)),
+                        None => Ok(mlua::Value::Boolean(false)),
+                    }
                 }
-                "del" => {
-                    table.remove(key.as_str()).map_err(mlua::Error::external)?;
+                "put" | "del" => {
+                    changes.insert(key, val);
                     Ok(mlua::Value::Nil)
                 }
                 "scan" | "due" => {
-                    let list = lua.create_table()?;
+                    let due = op == "due";
+                    let in_range = |s: &str| {
+                        s.strip_prefix(&key)
+                            .is_some_and(|field| !due || field <= val.as_deref().unwrap_or(""))
+                    };
+                    let mut rows = std::collections::BTreeMap::new();
                     for row in table.range(key.as_str()..).map_err(mlua::Error::external)? {
                         let (k, v) = row.map_err(mlua::Error::external)?;
-                        let Some(field) = k.value().strip_prefix(&key) else {
-                            break;
-                        };
-                        if op == "due"
-                            && (list.raw_len() >= 32 || field > val.as_deref().unwrap_or(""))
-                        {
+                        if !in_range(k.value()) {
                             break;
                         }
-                        list.raw_push(field)?;
-                        list.raw_push(v.value())?;
+                        rows.insert(k.value().to_owned(), v.value().to_owned());
+                        if due && rows.len() == 16 {
+                            break;
+                        }
+                    }
+                    for layer in [frozen, pending, &changes] {
+                        for (k, v) in layer.range(key.clone()..) {
+                            if !in_range(k) {
+                                break;
+                            }
+                            if let Some(v) = v {
+                                rows.insert(k.clone(), v.clone());
+                            } else {
+                                rows.remove(k);
+                            }
+                        }
+                    }
+                    let list = lua.create_table()?;
+                    for (k, v) in rows {
+                        if due && list.raw_len() >= 32 {
+                            break;
+                        }
+                        list.raw_push(&k[key.len()..])?;
+                        list.raw_push(v)?;
                     }
                     Ok(mlua::Value::Table(list))
                 }
@@ -166,6 +259,9 @@ fn execute(
         batch
             .iter()
             .map(|op| {
+                if op.args.is_empty() || op.args[0] == "tick" {
+                    return Ok(Value::Null);
+                }
                 let s: String = run.call((
                     access.clone(),
                     lua.create_sequence_from(op.args.iter().map(String::as_str))?,
@@ -175,9 +271,7 @@ fn execute(
             })
             .collect::<mlua::Result<Vec<Value>>>()
     })?;
-    drop(table);
-    tx.commit()?;
-    Ok(result)
+    Ok((changes, result))
 }
 
 #[cfg(test)]

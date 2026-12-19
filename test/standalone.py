@@ -78,4 +78,44 @@ with tempfile.TemporaryDirectory() as root:
     finally:
         p.terminate()
         p.wait()
+    wal=db.with_name('counting.wal')
+    flushing=db.with_name('counting.flushing')
+    assert p.returncode==0 and wal.stat().st_size==0 and not flushing.exists()
+    assert wal.stat().st_mode & 0o077==0
+    # A quiet server must checkpoint even if no more requests arrive.
+    p=start()
+    try:
+        request('/a/idle.gif')
+        for _ in range(150):
+            time.sleep(.02)
+            if wal.exists() and not wal.stat().st_size and not flushing.exists():
+                break
+        else:
+            raise AssertionError('idle checkpoint did not finish')
+    finally:
+        p.kill()
+        p.wait()
+    # A torn final frame must not invalidate earlier, acknowledged batches.
+    with wal.open('ab') as f:
+        f.write(b'partial')
+    env['COUNTING_REDB_SYNC']='always'
+    p=start()
+    try:
+        assert read('/api/data/r/idle')['count']==1
+        before=read('/api/data/overview')['count']
+        request('/')
+        assert wal.stat().st_size==0
+    finally:
+        p.kill()
+        p.wait()
+    p=start()
+    try:
+        assert read('/api/data/overview')['count']==before+1
+    finally:
+        p.terminate()
+        p.wait()
+    # A complete frame with invalid integrity data must never be accepted.
+    wal.write_bytes(b'0'*64+b'{}\n')
+    bad=subprocess.run([exe,'standalone'],env=env,cwd=root,capture_output=True,timeout=10)
+    assert bad.returncode!=0 and b'Invalid journal signature' in bad.stderr
 print('Standalone checks passed')

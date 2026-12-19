@@ -282,9 +282,9 @@ if op=='visible' then
  return online('@','',true)
 end
 if op=='pulse' then return online('@',k,true) end
-if op=='hit' or op=='pixel' then
- local dims=cjson.decode(op=='pixel' and e or b)
- local member=op=='pixel' and ARGV[7] or d
+if op=='hit' or op=='pixel' or op=='home' then
+ local dims=cjson.decode(op=='hit' and b or e)
+ local member=op=='hit' and d or ARGV[7]
  local function bump(key)
   local g=p..'groups:'..key
   for label,v in pairs(dims) do if label~='locality' and label~='asn' and label~='access' and label~='exit' then c('HINCRBY',g,label..'|'..v,1) end end
@@ -339,6 +339,11 @@ if op=='hit' or op=='pixel' then
    trace(k,'image:'..scope,d)
   end
   return '200'
+ end
+ if op=='home' then
+  bump('@')
+  record()
+  return '1'
  end
  if k~='@' then return redis.error_reply('BADHIT') end
  local n=bump('@')

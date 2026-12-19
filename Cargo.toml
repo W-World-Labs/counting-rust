@@ -1,6 +1,6 @@
 [package]
 name = "counting-rust"
-version = "2.0.0"
+version = "2.1.0"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -18,7 +18,7 @@ redis = { version = "1", default-features = false, features = ["tokio-comp", "co
 regex = "1"
 serde_json = "1"
 sha2 = "0.10"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "signal"] }
 url = "2"
 flate2 = "1"
 memmap2 = "0.9"
