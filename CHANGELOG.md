@@ -1,5 +1,12 @@
 # Counting Rust
 
+## 2.3.0 · 2026-12-19
+
+- Standalone parallelizes analytics for a single hot project while keeping one ordered redb commit path. CPU availability and memory limits determine the initial pools.
+- The new adaptive tuner uses live request throughput, load and handler P99. Probes can raise tail latency. Set `COUNTING_AUTOTUNE=off` for fixed pools or pin `COUNTING_HTTP_WORKERS`.
+- Release benchmarks now include anonymous hardware settings and separate [reference measurements](docs/SCALING.md). The 128-client image tests showed lower throughput with tuning enabled on all three hosts.
+- 单文件程序内置分片与自适应调优，沿用原有 redb 和恢复日志格式。升级前请停服并备份整个数据目录。默认每秒后台提交，异常断电可能丢失最近的写入。严格同步可设置 `COUNTING_REDB_SYNC=always`。
+
 ## 2.2.0 · 2026-12-19
 
 - Standalone now runs counting, time series, reports, presence, permissions and error telemetry in native Rust. The embedded Lua interpreter and its build dependencies have been removed. Redis still executes the shared script on the server.

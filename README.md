@@ -58,7 +58,7 @@ Standalone 默认启用 `COUNTING_AUTOTUNE=on`。指定 `COUNTING_HTTP_WORKERS`�
 
 - 图片按项目、统计点和来源分别维护在线人数。每批首次访问该范围时扫描在线成员并清理过期项，同批后续访问按访客原有时间更新人数，批次结束后释放缓存。PV 和请求明细逐条写入，首页多标签心跳独立处理。
 - Linux 启动时取系统可用内存与可见 cgroup v2 各级剩余额度的最小值，按 `COUNTING_INSTANCES` 均分（默认 1，同机共用额度的多实例请设实际数量）。每实例的四分之一用于按需增长的 redb 页缓存上限，十六分之一作为恢复日志提前提交阈值（8–256 MiB）。可用 `COUNTING_REDB_BATCH_MIB` 手动指定该阈值。无法识别内存时单实例沿用 1 GiB 页缓存上限和 64 MiB 阈值。启动后不自动重算，调整配额请重启。严格同步提交不使用日志阈值。页缓存上限不代表进程 RSS 上限。
-- 按项目分区时每个实例必须持有独立数据库，按同一项目稳定路由。当前不自动分片，不合并不同数据库中的在线人数和访客。发布说明分别列出当前构建的配置，以及 [多核参考测试](docs/SCALING.md)。
+- 按项目分区时每个实例必须持有独立数据库，按同一项目稳定路由。单进程内自动分片计算，跨库路由由部署方配置，不合并不同数据库中的在线人数和访客。发布说明分别列出当前构建的配置，以及 [多核参考测试](docs/SCALING.md)。
 - 打开 `/performance` 或 `/r/demo?performance=1` 查看慢请求诊断。每类最多 256 个样本，可切换 1、4、16、64、256 ms 阈值（含边界）。累计耗时按阶段均值乘有效样本数排序，波动按至少 20 个样本的 P95 与 P50 之差排序。二者覆盖整个样本窗口。少于 3 条时不显示诊断。统计截止日志提交前，单次请求可在响应头 `Server-Timing` 查看 `ledgercommit` 和 `full`。
 
 - 普通请求成功前会向本地 `counting.wal` 追加带完整性校验的变更。此时操作系统可能仍在缓存写入。进程被强制终止后，下次启动会先恢复 `counting.flushing` 和 `counting.wal`，再开放 HTTP 服务。不要手动删除这两个文件。它们可能包含与数据库相同的敏感信息。
@@ -149,9 +149,9 @@ python3 test/release.py
 python3 scripts/benchmark.py target/release/counting-rust target/release/examples/verify_ledger Benchmark.md
 ```
 
-每次推送正式版本标签（如 `v2.2.0`）时，GitHub Actions 的 **Release benchmark** 会用该标签的源码构建 Rust 服务，测首页与图片在 1、10、32 并发下的吞吐和延迟。每种模式测三轮。重启存储并核对所有请求 ID、方法、路径、状态码和 PV 后，工作流才会创建或更新草稿中的 Benchmark 表格。原有说明会保留。分支上手动运行只生成测试报告。
+每次推送正式版本标签（如 `v2.3.0`）时，GitHub Actions 的 **Release benchmark** 会用该标签的源码构建 Rust 服务，测首页与图片在 1、10、32 并发下的吞吐和延迟。每种模式测三轮。重启存储并核对所有请求 ID、方法、路径、状态码和 PV 后，工作流才会创建或更新草稿中的 Benchmark 表格。原有说明会保留。分支上手动运行只生成测试报告。
 
-发布者上传三个系统压缩包和 `SHA256SUMS`，确认草稿后运行 `gh workflow run release-benchmark.yml --ref v2.2.0 -f publish=true`，将示例标签换成待发布版本。工作流复测、下载校验压缩包并更新表格，任何一步失败均不会通过该工作流发布。已发布的版本不会自动改写。直接在 GitHub 网页手动发布会绕过这项检查。
+发布者上传三个系统压缩包和 `SHA256SUMS`，确认草稿后运行 `gh workflow run release-benchmark.yml --ref v2.3.0 -f publish=true`，将示例标签换成待发布版本。工作流复测、下载校验压缩包并更新表格，任何一步失败均不会通过该工作流发布。已发布的版本不会自动改写。直接在 GitHub 网页手动发布会绕过这项检查。
 
 ## 仪表盘与接口
 
