@@ -30,6 +30,7 @@ pub async fn run(app: Arc<App>) -> std::result::Result<(), Box<dyn std::error::E
                     | "sec-ch-ua-platform"
                     | "sec-ch-ua-mobile"
                     | "x-counting-presence"
+                    | "x-counting-tab"
             ) {
                 req = req.header(key, v);
             }

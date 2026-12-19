@@ -94,6 +94,22 @@ impl Geo {
             < ttl)
             .then_some(s)
     }
+    pub fn network(&self, key: &[u8]) -> (&str, Value) {
+        let asn = self.asn(key).unwrap_or("");
+        let class = self.classes[asn
+            .split_whitespace()
+            .next()
+            .unwrap_or("")
+            .trim_start_matches("AS")]
+        .as_str()
+        .unwrap_or("unknown");
+        let privacy = matches!(class, "proxy" | "vpn");
+        let access = if privacy { "unknown" } else { class };
+        let exit = self
+            .signal(key)
+            .unwrap_or(if privacy { class } else { "none" });
+        (asn, json!({"access":access,"exit":exit}))
+    }
     fn asn(&self, ip: &[u8]) -> Option<&str> {
         let b = self.tables.get(if ip.len() == 4 { "as4" } else { "as6" })?;
         let off = u32::from_be_bytes(row(b, ip, 4, false)?.try_into().ok()?) as usize;
@@ -282,7 +298,25 @@ pub fn dimensions(app: &App, h: &mut Hit) -> Value {
         "none"
     });
     h.tick("link");
-    let locality = g.city(&ip).unwrap_or("");
+    let locality = if matches!(country, "CN" | "HK" | "MO" | "TW") {
+        g.city(&ip).unwrap_or("").to_owned()
+    } else if country == "ZZ" {
+        String::new()
+    } else if let Some([_, cc, area, place]) = portal::city(app, &ip)
+        && cc == country
+        && (!area.is_empty() || !place.is_empty())
+        && !area.contains('|')
+        && !place.contains('|')
+    {
+        format!(
+            "{}|{}|{}",
+            cc,
+            if area.is_empty() { "—" } else { &area },
+            place
+        )
+    } else {
+        String::new()
+    };
     h.tick("city");
     let time = Utc::now();
     let dims = json!({"country":country,"asn":asn,"traffic":traffic,"browser":browser,"os":os,"device":device,"language":language,"source":source,"channel":channel,"client":if auto{"疑似自动化"}else if ua.is_empty(){"未知"}else{"普通客户端"},"network":if ip.len()==4{"IPv4"}else{"IPv6"},"protocol":h.protocol,"transport":"HTTPS","context":context,"access":access,"exit":exit,"locality":locality,"day":time.format("%F").to_string(),"hour":time.format("%H").to_string(),"weekday":time.format("%u").to_string()});

@@ -2,6 +2,7 @@ mod access;
 mod analytics;
 mod cgi;
 mod dashboard;
+mod portal;
 
 use axum::{
     Router,
@@ -60,8 +61,7 @@ struct App {
     trust_proxy: bool,
     hashes: tokio::sync::Semaphore,
     geo: analytics::Geo,
-    web: String,
-    atlas: Bytes,
+    dir: PathBuf,
     bench: Value,
 }
 impl App {
@@ -142,22 +142,6 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         return Err("Redis is not initialized".into());
     }
     let page = env::var("REQUEST_URI").unwrap_or_default();
-    let data = |name: &str| -> std::io::Result<Value> {
-        if is_cgi
-            && (name == "atlas.json" && !page.starts_with("/atlas24.json")
-                || name == "world.json"
-                    && (page.starts_with("/a/")
-                        || page.starts_with("/error")
-                        || page.starts_with("/atlas24.json")))
-        {
-            return Ok(json!({}));
-        }
-        match fs::read(dir.join(name)) {
-            Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
-            Err(e) => Err(e),
-        }
-    };
     let state = Arc::new(App {
         cgi_start,
         db,
@@ -168,16 +152,15 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         trust_proxy: !is_cgi && env::var("COUNTING_TRUST_PROXY").as_deref() == Ok("1"),
         hashes: tokio::sync::Semaphore::new(4),
         geo: analytics::Geo::load(&dir)?,
-        web: include_str!("../../web/console.html").replace(
-            "__WORLD__",
-            &data("world.json")?.to_string().replace('<', "\\u003c"),
-        ),
-        atlas: Bytes::from(data("atlas.json")?.to_string()),
-        bench: if !is_cgi || page.starts_with("/performance") {
-            data("bench-shared.json").unwrap_or(Value::Null)
+        bench: if !is_cgi || page.starts_with("/api/data/performance") {
+            fs::read(dir.join("bench-shared.json"))
+                .ok()
+                .and_then(|v| serde_json::from_slice(&v).ok())
+                .unwrap_or_default()
         } else {
             Value::Null
         },
+        dir,
     });
     if is_cgi {
         return cgi::run(state).await;
@@ -359,12 +342,14 @@ async fn handle(
             .join(", "),
     );
     set(&mut r, "x-instance", &app.worker);
-    set(&mut r, "cache-control", "private, no-store");
+    if !r.headers().contains_key("cache-control") {
+        set(&mut r, "cache-control", "private, no-store");
+    }
     set(
         &mut r,
         "content-security-policy",
         &format!(
-            "default-src 'none'; connect-src 'self'; img-src 'self' data:; script-src 'nonce-{}'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+            "default-src 'none'; connect-src 'self'; img-src 'self' data:; script-src 'nonce-{}'; style-src 'self' 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
             h.nonce
         ),
     );
@@ -394,24 +379,54 @@ async fn route(app: &Arc<App>, h: &mut Hit, body: &[u8]) -> Result<Response> {
         h.kind = "telemetry".into();
         return access::event(app, h, body).await;
     }
-    let tag = path
+    if path == "/api/presence" {
+        h.kind = "presence".into();
+        h.path = path;
+        return portal::presence(app, h).await;
+    }
+    let api = path.starts_with("/api/data/");
+    let page = if api { &path[9..] } else { &path };
+    let tag = page
         .strip_prefix("/r/")
         .map(|s| s.strip_suffix('/').unwrap_or(s))
         .filter(|s| valid(s, 64));
     if let Some(tag) = tag {
         h.path = path.clone();
         h.kind = "report".into();
-        if h.method == Method::POST {
+        if !api && h.method == Method::POST {
             return access::post(app, h, tag, body).await;
         }
     }
     if h.method != Method::GET && h.method != Method::HEAD {
         return Err(405);
     }
-    if path == "/atlas24.json" {
+    if api {
+        if tag.is_none() && !matches!(page, "/overview" | "/performance") {
+            return Err(404);
+        }
+        h.path = path.clone();
+        h.kind = "data".into();
+        return dashboard::render(app, h, tag, true).await;
+    }
+    if path == "/api/ip" {
         h.path = path;
-        h.kind = "atlas".into();
-        return Ok(reply(200, "application/json", app.atlas.clone()));
+        h.kind = "ip".into();
+        return portal::lookup(app, h).await;
+    }
+    if path == "/api/ip/credits" {
+        h.path = path;
+        return Ok(reply(
+            200,
+            "text/html; charset=utf-8",
+            portal::UI["credits.html"].clone(),
+        ));
+    }
+    if matches!(page, "/atlas24.json" | "/world.json")
+        || page.starts_with("/regions/")
+        || page.starts_with("/assets/")
+    {
+        h.path = path;
+        return portal::file(app, h);
     }
     if let Some(img) = path
         .strip_prefix("/a/")
@@ -441,5 +456,5 @@ async fn route(app: &Arc<App>, h: &mut Hit, body: &[u8]) -> Result<Response> {
         return Err(404);
     }
     h.path = path.clone();
-    dashboard::render(app, h, tag).await
+    dashboard::render(app, h, tag, false).await
 }

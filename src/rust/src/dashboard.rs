@@ -101,10 +101,11 @@ async fn profile(app: &App, kind: &str) -> Result<Value> {
     )
 }
 
-pub async fn render(app: &App, h: &mut Hit, tag: Option<&str>) -> Result<Response> {
+pub async fn render(app: &App, h: &mut Hit, tag: Option<&str>, api: bool) -> Result<Response> {
     let q = parse(h.uri.query().unwrap_or("").as_bytes());
-    let live = h.h("x-counting-presence") == "1" && h.method == Method::GET;
-    let technical = h.path == "/performance" || tag.is_some() && get(&q, "performance") == "1";
+    let live = !api && h.h("x-counting-presence") == "1" && h.method == Method::GET;
+    let technical = matches!(h.path.as_str(), "/performance" | "/api/data/performance")
+        || tag.is_some() && get(&q, "performance") == "1";
     let mut data;
     if let Some(tag) = tag {
         let (pt, source) = (get(&q, "point"), get(&q, "source"));
@@ -125,14 +126,17 @@ pub async fn render(app: &App, h: &mut Hit, tag: Option<&str>) -> Result<Respons
                 pt,
             ])
             .await?;
-        if data["error"] == 401 {
-            return Ok(access::locked(tag));
+        if !api && data["error"] == 401 {
+            return Ok(access::locked(tag, &h.nonce));
         }
         if let Some(code) = data["error"].as_u64() {
             return Err(code as u16);
         }
         if live {
             return Ok(json_reply(200, data));
+        }
+        if !api {
+            return portal::shell(app, h, Some(tag), technical, data["protected"] == true);
         }
         h.tick("report");
         data["ref"] = json!(source);
@@ -153,12 +157,12 @@ pub async fn render(app: &App, h: &mut Hit, tag: Option<&str>) -> Result<Respons
         }
     } else if live {
         h.kind = "presence".into();
-        return Ok(json_reply(
-            200,
-            app.store(&["pulse", &h.member(app, "@")]).await?,
-        ));
+        return Ok(json_reply(200, app.store(&["pulse", ""]).await?));
     } else if technical {
-        h.kind = "performance".into();
+        if !api {
+            h.kind = "performance".into();
+            return portal::shell(app, h, None, true, false);
+        }
         data = json!({"count":app.store(&["read"]).await?,"rates":app.store(&["rates"]).await?,"profiles":{}});
         data["bench"] = app.bench.clone();
         for key in [
@@ -174,6 +178,9 @@ pub async fn render(app: &App, h: &mut Hit, tag: Option<&str>) -> Result<Respons
         ] {
             data["profiles"][key] = profile(app, key).await?;
         }
+    } else if api {
+        data = app.store(&["snapshot"]).await?;
+        h.tick("redis");
     } else if q.contains_key("read") || h.method == Method::HEAD {
         h.kind = "read".into();
         let count = app.store(&["read"]).await?;
@@ -185,16 +192,17 @@ pub async fn render(app: &App, h: &mut Hit, tag: Option<&str>) -> Result<Respons
     } else {
         h.kind = "page".into();
         let dims = analytics::dimensions(app, h);
-        data = app
-            .store(&[
-                "hit",
-                "@",
-                &h.referer,
-                &dims.to_string(),
-                &h.member(app, "@"),
-            ])
-            .await?;
+        app.store(&[
+            "hit",
+            "@",
+            &h.referer,
+            &dims.to_string(),
+            &h.member(app, "@"),
+            "shell",
+        ])
+        .await?;
         h.tick("redis");
+        return portal::shell(app, h, None, false, false);
     }
     data["stats"] = stats(&data["rows"]);
     data.as_object_mut().ok_or(503u16)?.remove("rows");
@@ -207,28 +215,5 @@ pub async fn render(app: &App, h: &mut Hit, tag: Option<&str>) -> Result<Respons
         data["profiles"] = json!({})
     }
     h.tick("profile");
-    let template = if technical {
-        include_str!("../../web/performance.html")
-    } else {
-        &app.web
-    };
-    let html = template
-        .replace("__NONCE__", &h.nonce)
-        .replace("__DATA__", &data.to_string().replace('<', "\\u003c"));
-    let mime = "text/html; charset=utf-8";
-    let mut response = if h
-        .h("accept-encoding")
-        .split(',')
-        .any(|v| v.trim().eq_ignore_ascii_case("gzip"))
-    {
-        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-        encoder.write_all(html.as_bytes()).map_err(|_| 503u16)?;
-        let mut response = reply(200, mime, encoder.finish().map_err(|_| 503u16)?);
-        set(&mut response, "content-encoding", "gzip");
-        response
-    } else {
-        reply(200, mime, html)
-    };
-    set(&mut response, "vary", "Accept-Encoding");
-    Ok(response)
+    portal::encoded(h, "application/json", data.to_string().into_bytes(), 0)
 }

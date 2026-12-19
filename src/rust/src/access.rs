@@ -14,11 +14,17 @@ pub fn grant(h: &Hit, tag: &str) -> String {
         .map(|(_, v)| v)
         .unwrap_or(""))
 }
-pub fn locked(tag: &str) -> Response {
+pub fn locked(tag: &str, nonce: &str) -> Response {
     reply(
         401,
         "text/html; charset=utf-8",
-        include_str!("unlock.html").replace("__TAG__", tag),
+        include_str!("unlock.html").replace("__TAG__", tag).replace(
+            "</main>",
+            &format!(
+                "{}</main>",
+                portal::UI["locale.html"].replace("__NONCE__", nonce)
+            ),
+        ),
     )
 }
 fn redirect(to: String) -> Response {
@@ -144,7 +150,7 @@ pub async fn post(app: &Arc<App>, h: &Hit, tag: &str, body: &[u8]) -> Result<Res
                     .map_err(|_| 503u16)?
                     .map_err(|_| 503u16)?
                 {
-                    return Ok(locked(tag));
+                    return Ok(locked(tag, &h.nonce));
                 }
                 login = true;
             }
