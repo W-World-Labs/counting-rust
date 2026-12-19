@@ -163,6 +163,9 @@ pub(super) fn workers(cache: usize) -> std::result::Result<Option<rayon_core::Th
     if n == 0 {
         return Ok(None);
     }
+    build(n)
+}
+pub(super) fn build(n: usize) -> std::result::Result<Option<rayon_core::ThreadPool>, Error> {
     Ok(Some(
         rayon_core::ThreadPoolBuilder::new()
             .num_threads(n)

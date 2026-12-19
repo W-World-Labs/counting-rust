@@ -24,6 +24,11 @@ with tempfile.TemporaryDirectory() as root:
         fail = subprocess.run([exe, 'standalone'], env={**env, **setting}, cwd=root,
                               capture_output=True, timeout=5)
         assert fail.returncode != 0 and not list(Path(root).iterdir())
+    with tempfile.TemporaryDirectory() as bad_dir:
+        fail = subprocess.run([exe, 'standalone'], env=dict(env, COUNTING_AUTOTUNE='bad'),
+                              cwd=bad_dir, capture_output=True, timeout=5)
+        assert fail.returncode != 0 and b'COUNTING_AUTOTUNE' in fail.stderr
+        assert not list(Path(bad_dir).rglob('*.redb'))
     host = f'127.0.0.1:{port}'
     def start():
         p = subprocess.Popen([exe,'standalone'],env=env,cwd=root)

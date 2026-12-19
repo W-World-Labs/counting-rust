@@ -25,7 +25,11 @@ pub struct Store(mpsc::Sender<Operation>);
 mod capacity;
 
 impl Store {
-    pub fn open(dir: &std::path::Path) -> std::result::Result<(Self, String), Error> {
+    pub fn open(
+        dir: &std::path::Path,
+        mode: tune::Mode,
+        auto: bool,
+    ) -> std::result::Result<(Self, String, usize), Error> {
         if dir.join("presence.key").try_exists()? || dir.join("redis.sock").try_exists()? {
             return Err("Use a separate Standalone directory".into());
         }
@@ -39,6 +43,14 @@ impl Store {
             batch: limit,
         } = capacity::detect()?;
         let pool = capacity::workers(cache)?;
+        let lanes = pool
+            .as_ref()
+            .map_or(0, rayon_core::ThreadPool::current_num_threads);
+        let small = if auto && lanes >= 2 {
+            capacity::build(lanes / 2)?
+        } else {
+            None
+        };
         let path = dir.join("counting.redb");
         if !path.try_exists()?
             && (dir.join("counting.flushing").try_exists()?
@@ -104,7 +116,11 @@ impl Store {
                         &batch,
                         &memory.pending,
                         &memory.frozen,
-                        pool.as_ref(),
+                        if mode.load(std::sync::atomic::Ordering::Relaxed) & tune::SMALL != 0 {
+                            small.as_ref()
+                        } else {
+                            pool.as_ref()
+                        },
                     ) else {
                         eprintln!("Standalone batch aborted");
                         continue;
@@ -138,7 +154,7 @@ impl Store {
                 }
             });
         }
-        Ok((Self(send), key))
+        Ok((Self(send), key, lanes))
     }
     pub async fn store(&self, args: &[&str]) -> Result<Value> {
         self.submit(args.iter().map(|s| s.to_string()).collect(), Value::Null)

@@ -80,7 +80,7 @@ def configuration(samples):
             return str(values[0]) if len(values) == 1 else f"{values[0]}–{values[-1]}"
         rows.append("| " + name + " | " + " | ".join(map(span, zip(*subset))) + " |")
     rows.extend(["", "One service process per trial. Host RAM is OS-visible memory, not a container guarantee. "
-                 "Cache and checkpoint columns show startup settings for asynchronous Standalone runs. "
+                 "Thread counts and memory limits are startup values. Standalone may tune HTTP and shard pools during the run. "
                  "Strict commits bypass the checkpoint threshold. Ranges cover the observed trials."])
     return "\n".join(rows)
 

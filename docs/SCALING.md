@@ -1,5 +1,32 @@
 ### Reference tests · Linux x86_64 · 2026-12-19
 
+#### Adaptive tuning · 2026-12-19
+
+The same binary ran with `COUNTING_AUTOTUNE=off` and `on`. The fixed setting used four HTTP workers plus eight shard workers on the physical host or three on each VM. The tuner could also dispatch handlers to eight workers on the physical host or two on the VMs, and use four or one shard workers respectively. Network I/O stayed on the original runtime. Each process started fresh. Results include exploration, workload changes and rollbacks. Short trials may finish before a full search completes.
+
+The physical host had 256 logical CPUs, with 32 assigned to the service and a 25% test group memory ceiling. Each VM had eight logical CPUs, with four assigned to the service and a 1 GiB group ceiling. All used loopback HTTP, idle scheduling, RAM-backed files and one-second background persistence. The separate home and image runs each used 1,024 warm-ups and 22,000 timed requests. The mixed runs alternated the same two routes equally with 2,048 warm-ups and 44,000 timed requests. Each number is a median over three trials. P99 is measured at the client. The tuner sees the time from handler entry through storage acknowledgment and response construction.
+
+| Host | Clients | Route | Fixed req/s | Auto req/s | Change | Fixed P99 ms | Auto P99 ms |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| Physical | 64 | home | 26,721 | 26,693 | -0.1% | 9.932 | 9.419 |
+| Physical | 64 | image | 31,877 | 31,758 | -0.4% | 4.437 | 4.842 |
+| Physical | 96 | mix | 35,777 | 36,211 | +1.2% | 5.995 | 5.703 |
+| Physical | 128 | home | 29,179 | 29,045 | -0.5% | 9.048 | 11.947 |
+| Physical | 128 | image | 36,042 | 35,134 | -2.5% | 7.076 | 7.357 |
+| Physical | 16 | mix | 15,048 | 15,092 | +0.3% | 3.023 | 3.031 |
+| VM A | 64 | home | 4,978 | 4,974 | -0.1% | 38.585 | 39.797 |
+| VM A | 64 | image | 10,245 | 10,246 | +0.0% | 13.840 | 14.423 |
+| VM A | 96 | mix | 7,295 | 7,219 | -1.0% | 32.846 | 33.170 |
+| VM A | 128 | home | 5,218 | 5,110 | -2.1% | 78.307 | 81.647 |
+| VM A | 128 | image | 11,420 | 10,912 | -4.4% | 21.640 | 23.154 |
+| VM B | 64 | home | 6,397 | 6,207 | -3.0% | 35.654 | 37.804 |
+| VM B | 64 | image | 17,105 | 16,388 | -4.2% | 11.247 | 11.695 |
+| VM B | 96 | mix | 9,687 | 9,797 | +1.1% | 31.875 | 29.159 |
+| VM B | 128 | home | 6,308 | 6,340 | +0.5% | 78.912 | 79.803 |
+| VM B | 128 | image | 18,078 | 17,247 | -4.6% | 19.992 | 18.871 |
+
+All 2,762,880 requests across 60 process runs were verified after reopening redb. Both PV counters matched and each request ID, method, path and status was checked. No trial was discarded for a performance regression. Physical 128-client home P99 increased during exploration. The physical host rolled back probes without completing a full four-way selection. The VM tests also exercised selection. Compare with a pinned configuration when operating under a strict tail latency target.
+
 #### Single-process sharding · 2026-12-19
 
 Each arrow compares b5694d5 with the sharded build on the same machine. One process, one database, one hot image project, one referrer, rotating user agents and the same buffered HTTP client on both builds. Each cell is the median of three runs. Each run included both routes with 1,024 warmup and 22,000 timed requests each. All 3,039,168 requests across these 66 runs were verified after shutdown by reopening redb and checking both counts and every ID, method, path and status. The tests used loopback HTTP, RAM-backed storage, idle priority and one-second background persistence. They measure application throughput, with no TLS, external geolocation data or physical disk latency.

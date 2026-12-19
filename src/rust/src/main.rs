@@ -6,6 +6,7 @@ mod dashboard;
 mod numa;
 mod portal;
 mod standalone;
+mod tune;
 
 #[cfg(all(target_os = "linux", target_env = "musl"))]
 #[global_allocator]
@@ -65,6 +66,7 @@ enum Storage {
 struct App {
     cgi_start: Option<Instant>,
     storage: Storage,
+    tuner: Option<Arc<tune::Tuner>>,
     host: String,
     origin: String,
     key: String,
@@ -119,14 +121,18 @@ fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         };
         eprintln!("Counting HTTP workers={workers}");
     }
+    let mut alternate = None;
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(workers)
         .enable_all()
         .build()?
-        .block_on(run())
+        .block_on(run(workers, &mut alternate))
 }
 
-async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
+async fn run(
+    workers: usize,
+    alternate: &mut Option<tokio::runtime::Runtime>,
+) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let is_cgi = env::var_os("GATEWAY_INTERFACE").is_some();
     let cgi_start = is_cgi.then(Instant::now);
     let cfg: Value = match (is_cgi, option_env!("COUNTING_CGI_CONFIG")) {
@@ -186,8 +192,39 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
         return Err("Use a private directory (0700)".into());
     }
+    let mut tuner = None;
     let (storage, key) = if local {
-        let (db, key) = standalone::Store::open(&dir)?;
+        let auto = match env::var("COUNTING_AUTOTUNE").as_deref() {
+            Ok("off") => false,
+            Ok("on") | Err(env::VarError::NotPresent) => {
+                env::var_os("COUNTING_HTTP_WORKERS").is_none()
+            }
+            _ => return Err("Expected COUNTING_AUTOTUNE=on or off".into()),
+        };
+        let mode = tune::Mode::default();
+        let (db, key, lanes) = standalone::Store::open(&dir, mode.clone(), auto)?;
+        if auto && lanes >= 2 {
+            let n = if lanes >= 7 {
+                8
+            } else if workers >= 4 {
+                2
+            } else {
+                3.min(std::thread::available_parallelism()?.get())
+            };
+            let rt = alternate.insert(
+                tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(n)
+                    .thread_name("count-http-alt")
+                    .enable_all()
+                    .build()?,
+            );
+            tuner = Some(tune::Tuner::start(
+                mode,
+                rt.handle().clone(),
+                [workers, n],
+                lanes,
+            ));
+        }
         (Storage::Local(db), key)
     } else {
         if dir.join("counting.redb").try_exists()? {
@@ -254,6 +291,7 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let state = Arc::new(App {
         cgi_start,
         storage,
+        tuner,
         host,
         origin,
         key,
@@ -290,6 +328,9 @@ async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
         tokio::select! {_=term.recv()=>(),_=interrupt.recv()=>()}
     })
     .await;
+    if let Some(t) = &state.tuner {
+        t.drain().await;
+    }
     if let Storage::Local(store) = &state.storage {
         store
             .store(&[])
@@ -360,6 +401,31 @@ fn set(r: &mut Response, k: &'static str, v: &str) {
     }
 }
 async fn handle(
+    state: State<Arc<App>>,
+    peer: ConnectInfo<SocketAddr>,
+    request: Request,
+) -> Response {
+    let Some(t) = &state.0.tuner else {
+        return process_hit(state, peer, request).await;
+    };
+    let visit = t.begin(request.uri().path().starts_with("/a/"));
+    let executor = visit.executor();
+    let task = async move {
+        let r = process_hit(state, peer, request).await;
+        visit.finish(r.status().is_server_error());
+        r
+    };
+    if let Some(handle) = executor {
+        handle
+            .spawn(task)
+            .await
+            .unwrap_or_else(|_| json_reply(503, json!({"error":"unavailable"})))
+    } else {
+        task.await
+    }
+}
+
+async fn process_hit(
     State(app): State<Arc<App>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     request: Request,
