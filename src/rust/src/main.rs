@@ -3,6 +3,7 @@ mod analytics;
 mod cgi;
 mod dashboard;
 mod portal;
+mod standalone;
 
 use axum::{
     Router,
@@ -21,7 +22,7 @@ use std::{
     env, fs,
     io::Write,
     net::{IpAddr, SocketAddr},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
     path::PathBuf,
     sync::Arc,
     time::{Duration, Instant},
@@ -51,10 +52,14 @@ fn valid(s: &str, n: usize) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
+enum Storage {
+    Redis(ConnectionManager, Script),
+    Local(standalone::Store),
+}
 struct App {
     cgi_start: Option<Instant>,
-    db: ConnectionManager,
-    script: Script,
+    storage: Storage,
+    host: String,
     origin: String,
     key: String,
     worker: String,
@@ -65,9 +70,18 @@ struct App {
     bench: Value,
 }
 impl App {
+    fn database(&self) -> &'static str {
+        match self.storage {
+            Storage::Local(_) => "redb",
+            Storage::Redis(..) => "Redis",
+        }
+    }
     async fn store(&self, args: &[&str]) -> Result<Value> {
-        let mut db = self.db.clone();
-        let mut invoke = self.script.prepare_invoke();
+        let (mut db, script) = match &self.storage {
+            Storage::Local(store) => return store.store(args).await,
+            Storage::Redis(db, script) => (db.clone(), script),
+        };
+        let mut invoke = script.prepare_invoke();
         for arg in args {
             invoke.arg(*arg);
         }
@@ -98,54 +112,116 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
             .map(str::to_owned)
             .or_else(|| env::var(name).ok())
     };
-    let dir = PathBuf::from(setting("COUNTING_DATA").ok_or("Missing COUNTING_DATA")?);
-    if !dir.is_absolute() || !dir.is_dir() || dir.metadata()?.permissions().mode() & 0o077 != 0 {
-        return Err("Use a private absolute directory (0700)".into());
-    }
-    let socket = setting("COUNTING_REDIS_SOCKET")
-        .map(PathBuf::from)
-        .unwrap_or(dir.join("redis.sock"));
-    let url = Url::from_file_path(socket).map_err(|_| "Invalid socket path")?;
-    let mut db = redis::Client::open(format!("redis+unix:{}", &url.as_str()[5..]))?
-        .get_connection_manager()
-        .await?;
-    let file = dir.join("presence.key");
-    if !is_cgi && env::args().nth(1).as_deref() == Some("init") {
-        if !file.exists() {
-            fs::OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .mode(0o600)
-                .open(&file)?
-                .write_all(id().as_bytes())?;
+    let command = if is_cgi { None } else { env::args().nth(1) };
+    let local = match command.as_deref() {
+        Some("standalone") => true,
+        None | Some("init") => false,
+        Some("--version" | "-V") => {
+            println!("counting-rust {}", env!("CARGO_PKG_VERSION"));
+            return Ok(());
         }
-        read_key(&file)?;
-        let ok:i32=Script::new("if redis.call('DBSIZE')~=0 then return 0 end redis.call('MSET','count:r1:ready','1','count:r1:active','1') return 1").invoke_async(&mut db).await?;
-        if ok != 1 {
-            return Err("Nonempty database, no Redis changes made".into());
+        Some("--help" | "-h") => {
+            println!(
+                "counting-rust standalone    Start local redb service at http://127.0.0.1:8080 (./counting-data)\ncounting-rust init          Initialize an empty Redis database\ncounting-rust               Serve with configured Redis\nSettings: PORT, COUNTING_DATA, COUNTING_ORIGIN, COUNTING_TRUST_PROXY"
+            );
+            return Ok(());
         }
-        println!("Initialized Counting");
-        return Ok(());
+        _ => return Err("Unknown command. Try --help".into()),
+    };
+    let port = if is_cgi {
+        8080
+    } else {
+        setting("PORT")
+            .unwrap_or_else(|| "8080".into())
+            .parse::<u16>()?
+    };
+    if port == 0 {
+        return Err("Expected a nonzero PORT".into());
     }
-    let key = read_key(&file)?;
-    let origin = setting("COUNTING_ORIGIN").ok_or("Missing COUNTING_ORIGIN")?;
+    let dir = match setting("COUNTING_DATA") {
+        Some(path) => PathBuf::from(path),
+        None if local => env::current_dir()?.join("counting-data"),
+        None => return Err("Missing COUNTING_DATA".into()),
+    };
+    if !dir.is_absolute() {
+        return Err("Use an absolute data directory".into());
+    }
+    if local && !dir.try_exists()? {
+        fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    }
+    let meta = dir.symlink_metadata()?;
+    if !meta.is_dir() || meta.permissions().mode() & 0o077 != 0 {
+        return Err("Use a private directory (0700)".into());
+    }
+    let (storage, key) = if local {
+        let (db, key) = standalone::Store::open(&dir)?;
+        (Storage::Local(db), key)
+    } else {
+        if dir.join("counting.redb").try_exists()? {
+            return Err("Use standalone for this directory".into());
+        }
+        let socket = setting("COUNTING_REDIS_SOCKET")
+            .map(PathBuf::from)
+            .unwrap_or(dir.join("redis.sock"));
+        let url = Url::from_file_path(socket).map_err(|_| "Invalid socket path")?;
+        let mut db = redis::Client::open(format!("redis+unix:{}", &url.as_str()[5..]))?
+            .get_connection_manager()
+            .await?;
+        let file = dir.join("presence.key");
+        if !is_cgi && env::args().nth(1).as_deref() == Some("init") {
+            if !file.exists() {
+                fs::OpenOptions::new()
+                    .create_new(true)
+                    .write(true)
+                    .mode(0o600)
+                    .open(&file)?
+                    .write_all(id().as_bytes())?;
+            }
+            read_key(&file)?;
+            let ok:i32=Script::new("if redis.call('DBSIZE')~=0 then return 0 end redis.call('MSET','count:r1:ready','1','count:r1:active','1') return 1").invoke_async(&mut db).await?;
+            if ok != 1 {
+                return Err("Nonempty database, no Redis changes made".into());
+            }
+            println!("Initialized Counting");
+            return Ok(());
+        }
+        let key = read_key(&file)?;
+        let ready: u32 = redis::cmd("EXISTS")
+            .arg("count:r1:ready")
+            .arg("count:r1:active")
+            .query_async(&mut db)
+            .await?;
+        if ready != 2 {
+            return Err("Redis is not initialized".into());
+        }
+        (
+            Storage::Redis(
+                db,
+                Script::new(include_str!("../../shared/requests.lua").trim()),
+            ),
+            key,
+        )
+    };
+    let loopback = if port == 80 {
+        "http://127.0.0.1".to_string()
+    } else {
+        format!("http://127.0.0.1:{port}")
+    };
+    let origin = setting("COUNTING_ORIGIN")
+        .or_else(|| local.then(|| loopback.clone()))
+        .ok_or("Missing COUNTING_ORIGIN")?;
     let u = Url::parse(&origin)?;
-    if u.scheme() != "https" || u.origin().ascii_serialization() != origin {
+    if (u.scheme() != "https" && !(local && origin == loopback))
+        || u.origin().ascii_serialization() != origin
+    {
         return Err("Expected an HTTPS origin without a trailing slash".into());
     }
-    let ready: u32 = redis::cmd("EXISTS")
-        .arg("count:r1:ready")
-        .arg("count:r1:active")
-        .query_async(&mut db)
-        .await?;
-    if ready != 2 {
-        return Err("Redis is not initialized".into());
-    }
+    let host = origin.split_once("://").unwrap().1.to_string();
     let page = env::var("REQUEST_URI").unwrap_or_default();
     let state = Arc::new(App {
         cgi_start,
-        db,
-        script: Script::new(include_str!("../../shared/requests.lua").trim()),
+        storage,
+        host,
         origin,
         key,
         worker: id()[..16].into(),
@@ -165,9 +241,6 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     if is_cgi {
         return cgi::run(state).await;
     }
-    let port = env::var("PORT")
-        .unwrap_or_else(|_| "8080".into())
-        .parse::<u16>()?;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
     println!("Counting Rust listening on {}", listener.local_addr()?);
     axum::serve(
@@ -293,7 +366,7 @@ async fn handle(
                     .unwrap_or(0)
             })
     };
-    let mut entry = json!({"request_id":rid,"at_ms":now-start.elapsed().as_millis() as i64,"stack":"C","method":h.method.as_str(),"path":h.path,"kind":h.kind,"status":status,"bytes":bytes,"worker":app.worker,"t":h.t,"ip":ip.to_string(),"ua":h.h("user-agent").chars().take(4096).collect::<String>(),"language":h.h("accept-language"),"protocol":h.protocol,"referrer_host":h.referer,"host":&app.origin[8..]});
+    let mut entry = json!({"request_id":rid,"at_ms":now-start.elapsed().as_millis() as i64,"stack":"C","method":h.method.as_str(),"path":h.path,"kind":h.kind,"status":status,"bytes":bytes,"worker":app.worker,"t":h.t,"ip":ip.to_string(),"ua":h.h("user-agent").chars().take(4096).collect::<String>(),"language":h.h("accept-language"),"protocol":h.protocol,"referrer_host":h.referer,"host":app.host});
     entry
         .as_object_mut()
         .unwrap()
@@ -370,7 +443,7 @@ async fn route(app: &Arc<App>, h: &mut Hit, body: &[u8]) -> Result<Response> {
     {
         return Err(403);
     }
-    if h.h("host") != &app.origin[8..] {
+    if h.h("host") != app.host {
         return Err(400);
     }
     h.tick("init");

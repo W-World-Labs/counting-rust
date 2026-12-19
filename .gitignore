@@ -20,4 +20,7 @@ __pycache__/
 *.csv.gz
 /src/php/ui/
 /regions-index.json
+
+*.redb
+counting-data/
 /target/

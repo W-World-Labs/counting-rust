@@ -337,8 +337,8 @@ header .brand{font-size:16px}
 <nav id="nav"></nav><main id="main"></main>
 <footer><b>Counting · MIT</b>　UTC 时间 · 访问统计包含自动请求和测试流量 · 来源与设备低频项合并（少于 3 次） · IP 属地及 ASN 由 <a href="https://db-ip.com">DB-IP Lite</a> 提供 · CC BY 4.0</footer>
 <script nonce="__NONCE__">
-const {cityMeta,telemetry,feed,point="",points=[],overflow=0,projectCount=0,rates={},technical=false,stack,count,stats:S,tag,ref,refs,allCount,untagged,low,protected:secured,profiles,bench}=__DATA__
-const $=s=>document.getElementById(s),labels={A:'PHP',B:'Node.js',C:'Rust'},kinds={telemetry:'错误上报',atlas:'地图数据',page:'页面访问',read:'只读 JSON',image:'图片请求',presence:'在线刷新',report:'报告',performance:'性能页',other:'其他'},names={init:'入口初始化',geo:'IP 属地',asn:'ASN 网络',city:'省市定位',link:'网络分类',detail:'请求信息',classify:'来源解析',open:'打开数据库',lock:'写锁与校验',redis:'Redis',log:'明细写入',bucket:'聚合与提交',report:'访问汇总',profile:'性能汇总',render:'渲染与编码',tracecommit:'性能记录入库',ledgercommit:'Redis 提交（含日志）',full:'含日志总耗时',total:'提交前耗时'}
+const {database="Redis",cityMeta,telemetry,feed,point="",points=[],overflow=0,projectCount=0,rates={},technical=false,stack,count,stats:S,tag,ref,refs,allCount,untagged,low,protected:secured,profiles,bench}=__DATA__
+const $=s=>document.getElementById(s),labels={A:'PHP',B:'Node.js',C:'Rust'},kinds={telemetry:'错误上报',atlas:'地图数据',page:'页面访问',read:'只读 JSON',image:'图片请求',presence:'在线刷新',report:'报告',performance:'性能页',other:'其他'},names={init:'入口初始化',geo:'IP 属地',asn:'ASN 网络',city:'省市定位',link:'网络分类',detail:'请求信息',classify:'来源解析',open:'打开数据库',lock:'写锁与校验',redis:database,log:'明细写入',bucket:'聚合与提交',report:'访问汇总',profile:'性能汇总',render:'渲染与编码',tracecommit:'性能记录入库',ledgercommit:database+' 提交（含日志）',full:'含日志总耗时',total:'提交前耗时'}
 let kind=Object.hasOwn(kinds,location.hash.slice(1))?location.hash.slice(1):'page',dimension='country',metric=2,mode='page'
 
 const suffix=(source,isPerf=false)=>{
@@ -352,7 +352,7 @@ const scopePath=tag?'/r/'+tag:'/'
 $('toData').href=scopePath+suffix(ref)
 $('toPerf').href=tag?scopePath+suffix(ref,true):'/performance'
 $(technical?'toPerf':'toData').classList.add('active')
-$('runtime').textContent=tag?(secured?'密码保护 · 已解锁':'公开报告'):(technical?labels[stack]+' × Redis':'实时统计')
+$('runtime').textContent=tag?(secured?'密码保护 · 已解锁':'公开报告'):(technical?labels[stack]+' × '+database:'实时统计')
 $('heading').textContent=tag?tag+(point?' / '+point:''):(technical?'性能监控':'访问概览')
 $('caption').textContent=technical?'请求耗时、服务吞吐与运行状态':tag?'图片访问与来源统计 · '+(secured?'私密报告':'公开报告'):'首页访问统计 · 每 20 秒更新在线趋势与地区分布'
 $('guideBtn').onclick=()=>{
@@ -385,7 +385,7 @@ function plot(a,h=105,bars=false,second=[]){
 const desc=(a,b)=>'<div class="legend"><span>'+a+'</span><span>'+b+'</span></div>'
 const note=s=>'<p class="note">'+s+'</p>'
 function render(){
- $('runtime').textContent=stack+' / '+labels[stack]+' × Redis'
+ $('runtime').textContent=stack+' / '+labels[stack]+' × '+database
  $('nav').innerHTML='<span class="push"></span>'+buttons(kinds,kind,'kind')+'<button id="reload">↻ 刷新页面</button>'
 
  if(tag){kind='page';tagNav()}
@@ -407,8 +407,8 @@ function render(){
  panel('05','瓶颈排序','COST / MS',buttons({0:'均值',1:'P50',2:'P95',3:'P99'},metric,'metric')+rule('阶段','耗时')+(rank.map(k=>bar(names[k],a[k][metric],a[hot][metric],fmt(a[k][metric]),'',k===hot?red:'#ccc')).join('')||empty())+rule('波动热图','行内相对峰值')+(trend.length?keys.map(k=>{const v=p.trend.map(g=>g[k]||0);return '<div class="bar"><span>'+names[k]+'</span><div class="heat">'+v.map(x=>'<i title="'+fmt(x)+' ms" style="background:'+(x===Math.max(...v)&&x?red:'rgba(255,255,255,'+(.07+.78*x/(Math.max(...v)||1))+')')+'"></i>').join('')+'</div></div>'}).join(''):empty()))+
  panel('06',tag?'当前报告页链路':'浏览器链路','LOCAL / MS',metrics([['导航至首字节',fmt(nav.responseStart)],['加载完成',nav.loadEventEnd?fmt(nav.loadEventEnd):'—']])+Object.entries(timings).map(([k,x])=>bar(k,x,Math.max(...Object.values(timings)),fmt(x),'',k==='请求至首字节'?red:'#ccc')).join('')+rule('本次导航',nav.nextHopProtocol)+metrics([['传输 KB',fmt(nav.encodedBodySize/1024)],['解码 KB',fmt(nav.decodedBodySize/1024)]])+note('仅在本机测量，未上传。连接复用、缓存或浏览器限制可能令部分阶段显示为 0。')+rule('本次应用 / ms','Server-Timing')+(nav.serverTiming||[]).map(v=>bar(names[v.name]||'其他',v.duration,Math.max(...(nav.serverTiming||[]).map(x=>x.duration)),fmt(v.duration))).join(''))+
 
- panel('07','处理进程','WORKERS',metrics([['样本',p.n],['进程标记',p.workers],['异常',p.errors]])+note('同一进程标记表示样本由同一工作进程处理。进程数与冷启动次数不同。')+rule('时间跨度',p.span+' s')+note('每类保留最近 256 个样本。Redis 日志确认和网络等待不包含在提交前的阶段耗时中。'))+
- (tag?panel('08','图片计时','TIMING',note('图片计数、来源和日志同步提交至 Redis。实际提交耗时见响应 Server-Timing 的 ledgercommit，full 包含最终写入。')) :
+ panel('07','处理进程','WORKERS',metrics([['样本',p.n],['进程标记',p.workers],['异常',p.errors]])+note('同一进程标记表示样本由同一工作进程处理。进程数与冷启动次数不同。')+rule('时间跨度',p.span+' s')+note('每类保留最近 256 个样本。'+database+' 日志确认和网络等待不包含在提交前的阶段耗时中。'))+
+ (tag?panel('08','图片计时','TIMING',note('图片计数、来源和日志同步提交至 '+database+'。实际提交耗时见响应 Server-Timing 的 ledgercommit，full 包含最终写入。')) :
  panel('08','三栈实测','HTTPS / BENCH',buttons({page:'完整首页',image:'透明 GIF'},mode,'mode')+(b.length?table(['栈','并发','成功/总数','请求/s','P50','P95','P99','应用 P50','属地 P50'],b.map(x=>[x[0]===stack?'<em>'+x[0]+'</em>':x[0],...x.slice(1)]))+note(bench.note):empty('尚无已验证的同条件对照数据'))+note('A 使用 PHP，B 使用 Node.js，C 使用独立 Rust 服务。首页与图片分开测试，均包含请求入库。'),true)+
  panel('09','记录范围','TRACE LOG',table(['路由','样本','异常','P95 ms'],Object.entries(kinds).map(([k,s])=>[s,profiles[k]?.n||0,profiles[k]?.errors||0,fmt(profiles[k]?.phases.total?.[2])]))+note('每类取最近 256 条已完成的应用请求。少于 3 条不显示阶段分位数。计数实时更新，首页性能汇总缓存 1 秒。当前链路单列日志提交耗时。')+note('性能页不增加首页 PV。切换统计维度不会发请求。只读 JSON 与 HEAD 不计访问。')))
 }

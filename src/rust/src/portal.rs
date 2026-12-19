@@ -115,7 +115,11 @@ pub fn shell(
     .replace(
         "__RUNTIME__",
         if technical {
-            "C / Rust × Redis"
+            if app.database() == "redb" {
+                "C / Rust × redb"
+            } else {
+                "C / Rust × Redis"
+            }
         } else if secured {
             "密码保护 · 已解锁"
         } else if report {

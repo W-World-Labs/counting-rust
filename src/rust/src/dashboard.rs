@@ -187,7 +187,7 @@ pub async fn render(app: &App, h: &mut Hit, tag: Option<&str>, api: bool) -> Res
         h.tick("redis");
         return Ok(json_reply(
             200,
-            json!({"count":count,"database":"Redis","runtime":"Rust"}),
+            json!({"count":count,"database":app.database(),"runtime":"Rust"}),
         ));
     } else {
         h.kind = "page".into();
@@ -206,6 +206,7 @@ pub async fn render(app: &App, h: &mut Hit, tag: Option<&str>, api: bool) -> Res
     }
     data["stats"] = stats(&data["rows"]);
     data.as_object_mut().ok_or(503u16)?.remove("rows");
+    data["database"] = json!(app.database());
     data["stack"] = json!("C");
     data["technical"] = json!(technical);
     data["tag"] = json!(tag);

@@ -2,23 +2,51 @@
 
 [PHP](https://github.com/W-World-Labs/counting-php) · [Node.js](https://github.com/W-World-Labs/counting-nodejs) · [Rust](https://github.com/W-World-Labs/counting-rust)
 
-在网页或 Markdown 中放一张 1×1 透明图片，就能统计访问量、来源和在线趋势。私密报告还可以接收应用错误，按错误类型查看脱敏堆栈。服务自托管，使用 Redis 保存数据。界面为中文，时间使用 UTC。
+在网页或 Markdown 中放一张 1×1 透明图片，就能统计访问量、来源和在线趋势。私密报告还可以接收应用错误，按错误类型查看脱敏堆栈。服务自托管，界面支持简体中文与英文，时间使用 UTC。
 
 - **访问分析**　按项目、统计点和来源查看 PV、估算 UV、在线峰值、浏览器与设备。
 - **性能监控**　查看请求速率、分阶段耗时和 P50、P95、P99。记录方式与保留范围见 [SECURITY.md](SECURITY.md)。
 - **可选离线数据**　安装本地索引后可查看地区、ASN 与网络类型估计。基础计数无需下载地图和 IP 数据库。
 
+Single executable with an embedded dashboard and redb. [Download](https://github.com/W-World-Labs/counting-rust/releases/latest), extract and run `./counting-rust standalone`. Open http://127.0.0.1:8080. No Redis required.
+
 ![Counting 访问分析](docs/dashboard.png)
 
-Rust 独立 HTTP 服务，使用 Axum、Tokio 和 Redis。编译和运行无需 Node.js、npm 或 PHP。前端模板和 Redis Lua 脚本编译进可执行文件。服务只监听 127.0.0.1，使用本机 HTTPS 反向代理对外服务。
+## Standalone 快速开始
 
-## 构建与启动
+[下载最新正式版](https://github.com/W-World-Labs/counting-rust/releases/latest)的系统压缩包和 `SHA256SUMS`。Linux 选择 x86_64 或 aarch64，macOS 通用包支持 Apple 芯片和 Intel。用 `shasum -a 256 文件名` 或 `sha256sum 文件名` 比对摘要。解压后在可写的私有目录中运行以下命令。
 
-在 macOS 或 Linux 上使用 Rust 1.98 或兼容工具链、Redis 6.2 及以上。以下命令从解压目录执行。
+```sh
+./counting-rust standalone
+```
+
+打开 [http://127.0.0.1:8080](http://127.0.0.1:8080)。访问 [/a/demo.gif](http://127.0.0.1:8080/a/demo.gif) 后打开 [/r/demo](http://127.0.0.1:8080/r/demo) 看结果。需要密码时先在首页创建私密项目，首次直接访问图片会创建公开项目。
+
+- 一个可执行文件内含双语前端、HTTP 服务、Lua 规则引擎和 redb。运行无需 Redis、Node.js、Python 或外部 Lua。IP 索引和地图按需另装，见[离线数据](docs/SETUP.md)。
+- 首次运行自动创建工作目录下的 `counting-data/counting.redb`，密钥也保存在库内。以后从同一目录启动，或固定 `COUNTING_DATA` 为私有目录的绝对路径。不要把数据库放在公开目录或提交到 Git。
+- 默认只监听本机。用 `PORT=9090 ./counting-rust standalone` 改端口。公网使用下文的 HTTPS 反向代理，设置 `COUNTING_ORIGIN=https://stats.example.org` 并换成自己的域名。查看命令和版本可运行 `--help`、`--version`。
+- 一份库限一个常驻进程，使用本地磁盘。服务将排队的存储操作按最多 32 个一批提交，成功提交日志才返回请求 ID。明细滚动保留 5 万条，聚合可持续增长。请监控磁盘余量和 503。UV 采用 1024 个寄存器的 HyperLogLog 估算。
+- 备份或升级时先停服，将整个数据目录安全复制到别处。恢复时停服，在空目录还原备份，确保目录权限 0700、数据库权限 0600，指定该目录重启并核对报告。数据库没有加密，备份也需要访问控制。
+- 单机数据与 Redis 相互独立，不会自动迁移、同步或在故障时互相切换。跨语言共享和 CGI 使用 Redis 模式。
+
+## 源码构建
+
+macOS 或 Linux 需要 Rust 1.98 或兼容工具链、C 编译器和归档工具。独立源码包在根目录运行以下命令。
 
 ```sh
 cargo test --locked
 cargo build --release --locked
+python3 test/standalone.py ./target/release/counting-rust
+./target/release/counting-rust standalone
+```
+
+Python 3 仅用于测试及重新生成前端。预编译包可直接运行。
+
+## Redis 共享模式
+
+本模式需要 Redis 6.2 及以上。先使用上面的构建命令生成程序，或将下文的 `./target/release/counting-rust` 换成已下载的可执行文件路径。
+
+```sh
 export COUNTING_DATA="$HOME/counting-data"
 export COUNTING_ORIGIN=https://stats.example.org
 export PORT=8080
@@ -88,7 +116,7 @@ Rust 用只读内存映射加载索引。更新时请将新文件写到同一文
 
 首页每 12 秒发送可见心跳，同一浏览器会话的标签页合并，最后一个标签隐藏或离开时下线，断线 36 秒过期。禁用 Cookie 时按 IP 和浏览器估算。图片只按最近 60 秒请求估算活跃量。IP 质量根据 ASN、代理与 VPN 数据提供线索，不能据此认定滥用。
 
-只缓存带哈希的 JS、CSS 和公开地图。不要缓存计数图片、仪表盘文档、报告和 JSON API。应用在发送正常响应前确认 Redis 写入，成功后返回 X-Counting-Id。日志写入失败返回 503。请监控 X-Request-Lost 并检查 Redis 容量。日志流近似保留最近 5 万条。浏览器缓存命中和上游直接拦截的请求不会到达应用。代理日志可能记录查询串，请按需关闭。多个实例共享同一个专用 Redis 和私有数据目录时，沿用已有 presence.key，禁止重复初始化。报告口令可跨站验证，登录 Cookie 限当前主机。
+只缓存带哈希的 JS、CSS 和公开地图。不要缓存计数图片、仪表盘文档、报告和 JSON API。应用在发送正常响应前确认数据库日志写入，成功后返回 X-Counting-Id。日志写入失败返回 503。请监控 X-Request-Lost 并检查存储容量。日志流近似保留最近 5 万条。浏览器缓存命中和上游直接拦截的请求不会到达应用。代理日志可能记录查询串，请按需关闭。多个实例共享同一个专用 Redis 和私有数据目录时，沿用已有 presence.key，禁止重复初始化。报告口令可跨站验证，登录 Cookie 限当前主机。
 
 ### 可选的全球城市数据
 
@@ -139,6 +167,6 @@ rmdir "$COUNTING_DATA/stage"
 
 ## 数据边界
 
-服务会记录进入应用的请求元数据，包括 IP、浏览器信息、来源域名和响应耗时。部署前请向访问者说明收集目的与保留范围。报告密码限制读取，Redis 和备份仍需妥善保护。请求流滚动保留约 5 万条。代理或 Web 服务器在应用入口前拒绝的请求无法由此服务记录。Redis 不可用时应检查 503 和 X-Request-Lost，勿将日志视为永久审计档案。
+服务会记录进入应用的请求元数据，包括 IP、浏览器信息、来源域名和响应耗时。部署前请向访问者说明收集目的与保留范围。报告密码限制读取，数据库和备份仍需妥善保护。请求流滚动保留约 5 万条。代理或 Web 服务器在应用入口前拒绝的请求无法由此服务记录。数据库不可用时应检查 503 和 X-Request-Lost，勿将日志视为永久审计档案。
 
 参阅[安全说明](SECURITY.md)、[贡献指南](CONTRIBUTING.md)和[第三方来源](docs/NOTICES.md)。项目自有代码采用 [MIT](LICENSE)。

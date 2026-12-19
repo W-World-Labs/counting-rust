@@ -467,8 +467,8 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 </pre></details></footer>
 <script nonce="__NONCE__">
-const {cityMeta,telemetry,feed,point="",points=[],overflow=0,projectCount=0,rates={},technical=false,stack,count,stats:S,tag,ref,refs,allCount,untagged,low,protected:secured,profiles,bench}=__DATA__
-const $=s=>document.getElementById(s),labels={A:'PHP',B:'Node.js',C:'Rust'},kinds={telemetry:'错误上报',atlas:'地图数据',page:'页面访问',read:'只读 JSON',image:'图片请求',presence:'在线刷新',report:'报告',performance:'性能页',other:'其他'},names={init:'入口初始化',geo:'IP 属地',asn:'ASN 网络',city:'省市定位',link:'网络分类',detail:'请求信息',classify:'来源解析',open:'打开数据库',lock:'写锁与校验',redis:'Redis',log:'明细写入',bucket:'聚合与提交',report:'访问汇总',profile:'性能汇总',render:'渲染与编码',tracecommit:'性能记录入库',ledgercommit:'Redis 提交（含日志）',full:'含日志总耗时',total:'提交前耗时'}
+const {database="Redis",cityMeta,telemetry,feed,point="",points=[],overflow=0,projectCount=0,rates={},technical=false,stack,count,stats:S,tag,ref,refs,allCount,untagged,low,protected:secured,profiles,bench}=__DATA__
+const $=s=>document.getElementById(s),labels={A:'PHP',B:'Node.js',C:'Rust'},kinds={telemetry:'错误上报',atlas:'地图数据',page:'页面访问',read:'只读 JSON',image:'图片请求',presence:'在线刷新',report:'报告',performance:'性能页',other:'其他'},names={init:'入口初始化',geo:'IP 属地',asn:'ASN 网络',city:'省市定位',link:'网络分类',detail:'请求信息',classify:'来源解析',open:'打开数据库',lock:'写锁与校验',redis:database,log:'明细写入',bucket:'聚合与提交',report:'访问汇总',profile:'性能汇总',render:'渲染与编码',tracecommit:'性能记录入库',ledgercommit:database+' 提交（含日志）',full:'含日志总耗时',total:'提交前耗时'}
 let kind=Object.hasOwn(kinds,location.hash.slice(1))?location.hash.slice(1):'page',dimension='country',metric=2,mode='page'
 
 const suffix=(source,isPerf=false)=>{
@@ -482,7 +482,7 @@ const scopePath=tag?'/r/'+tag:'/'
 $('toData').href=scopePath+suffix(ref)
 $('toPerf').href=tag?scopePath+suffix(ref,true):'/performance'
 $(technical?'toPerf':'toData').classList.add('active')
-$('runtime').textContent=tag?(secured?'密码保护 · 已解锁':'公开报告'):(technical?labels[stack]+' × Redis':'实时统计')
+$('runtime').textContent=tag?(secured?'密码保护 · 已解锁':'公开报告'):(technical?labels[stack]+' × '+database:'实时统计')
 $('heading').textContent=tag?tag+(point?' / '+point:''):(technical?'性能监控':'访问概览')
 $('caption').textContent=technical?'请求耗时、服务吞吐与运行状态':tag?'图片访问与来源统计 · '+(secured?'私密报告':'公开报告'):'首页访问统计 · 每 12 秒更新在线趋势与地区分布'
 $('guideBtn').onclick=()=>{
