@@ -3,10 +3,15 @@ use super::*;
 impl Batch<'_> {
     fn trace(&mut self, stack: &str, kind: &str, trace: &str) -> Db<()> {
         let k = format!("perf:{stack}:{kind}");
-        let old = self.check(&k)?;
+        // A trace series touched earlier in this traffic-only batch
+        // already has the same expiry. Still write every sample in order.
+        let refresh = self.plan.is_none() || !self.writes.contains_key(&field(&k, "seq"));
+        if refresh {
+            let old = self.check(&k)?;
+            self.expire(&k, 604800, old);
+        }
         let slot = self.inc(&k, "seq")? % 256;
         self.put(&k, &slot.to_string(), trace);
-        self.expire(&k, 604800, old);
         Ok(())
     }
     pub(super) fn record(&mut self, stack: &str, kind: &str, log: &str, trace: &str) -> Db<()> {
@@ -23,7 +28,7 @@ impl Batch<'_> {
         }
     }
     // Keep the 2.x sparse HyperLogLog layout and keyed visitor hashes.
-    fn visitor(&mut self, scope: &str, day: &str, member: &str) -> Db<()> {
+    pub(super) fn visitor(&mut self, scope: &str, day: &str, member: &str) -> Db<()> {
         let register =
             (usize::from_str_radix(member.get(..3).ok_or("short hash")?, 16)? % 1024).to_string();
         let rank = 1 + u32::from_str_radix(member.get(3..11).ok_or("short hash")?, 16)?
@@ -40,7 +45,7 @@ impl Batch<'_> {
         }
         Ok(())
     }
-    fn bucket(&mut self, k: &str, slot: &str, label: &str, automatic: i64) -> Db<()> {
+    fn bucket(&mut self, k: &str, slot: &str, label: &str, automatic: i64, weight: i64) -> Db<()> {
         let raw = self.get(k, slot)?.unwrap_or_default();
         let mut parts = raw.split('|');
         let (n, bots) = if parts.next() == Some(label) {
@@ -51,52 +56,80 @@ impl Batch<'_> {
         } else {
             (0, 0)
         };
-        self.put(k, slot, format!("{label}|{}|{}", n + 1, bots + automatic));
+        self.put(
+            k,
+            slot,
+            format!(
+                "{label}|{}|{}",
+                n.checked_add(weight).ok_or("bucket overflow")?,
+                bots.checked_add(automatic * weight)
+                    .ok_or("bucket overflow")?
+            ),
+        );
         Ok(())
     }
     pub(super) fn bump(&mut self, scope: &str, dims: &Value, member: &str) -> Db<()> {
+        self.inc("counts", scope)?;
+        if let Some(plan) = &mut self.plan {
+            plan.scopes
+                .entry(scope.to_owned())
+                .or_default()
+                .push(plan.index);
+            return Ok(());
+        }
+        self.metrics_by(scope, dims, 1)?;
+        if !member.is_empty() {
+            self.visitor(scope, dims["day"].as_str().unwrap_or_default(), member)?;
+        }
+        if scope != "@" {
+            self.online(scope, member, false)?;
+        }
+        Ok(())
+    }
+    pub(super) fn metrics_by(&mut self, scope: &str, dims: &Value, weight: i64) -> Db<()> {
         let groups = format!("groups:{scope}");
         for (label, v) in dims.as_object().ok_or("missing dimensions")? {
             if !matches!(label.as_str(), "locality" | "asn" | "access" | "exit") {
-                self.inc(
+                self.add(
                     &groups,
                     &format!("{label}|{}", v.as_str().ok_or("invalid dimension")?),
+                    weight,
                 )?;
             }
         }
         let dim = |k: &str| dims[k].as_str().unwrap_or_default();
         let key = format!("v2:{scope}");
         let k = key.as_str();
-        if self.inc(k, "pv")? == 1 {
+        if self.add(k, "pv", weight)? == weight {
             self.put(k, "start", self.sec);
         }
-        self.inc(k, "networkPV")?;
+        self.add(k, "networkPV", weight)?;
         let asn = dim("asn");
         if asn.is_empty() {
-            self.inc(k, "unmapped")?;
+            self.add(k, "unmapped", weight)?;
         } else {
             let z = format!("as:{scope}");
             if self.get(&z, asn)?.is_some() || self.rows(&z)?.len() < 512 {
-                self.inc(&z, asn)?;
+                self.add(&z, asn, weight)?;
             }
         }
         for name in ["access", "exit"] {
-            self.inc(k, &format!("{name}:{}", dim(name)))?;
+            self.add(k, &format!("{name}:{}", dim(name)), weight)?;
         }
         let country = dim("country");
         let location = dim("locality");
         let mut parts = location.split('|');
         match (parts.next(), parts.next(), parts.next(), parts.next()) {
             (Some(prov), Some(city), None, None) if !prov.is_empty() => {
-                self.inc(k, &format!("province:{prov}"))?;
+                self.add(k, &format!("province:{prov}"), weight)?;
                 if !city.is_empty() {
-                    self.inc(k, &format!("town:{location}"))?;
+                    self.add(k, &format!("town:{location}"), weight)?;
                 }
             }
             (Some(cc), Some(area), Some(place), None) if cc == country && !area.is_empty() => {
                 let mut add = |name: String| -> Db<()> {
                     if (self.get(k, &name)?.is_some() || self.num(k, "areaFields")? < 1024)
-                        && self.inc(k, &name)? == 1
+                        && self.add(k, &name, weight)? == weight
                     {
                         self.inc(k, "areaFields")?;
                     }
@@ -113,31 +146,36 @@ impl Batch<'_> {
         let automatic = i64::from(matches!(cat, "bot" | "proxy" | "prefetch"));
         let day = dim("day");
         let hour = dim("hour");
-        self.inc(k, &format!("class:{cat}"))?;
-        self.inc(k, &format!("heat:{}:{hour}", dim("weekday")))?;
-        if !member.is_empty() {
-            self.visitor(scope, day, member)?;
-        }
+        self.add(k, &format!("class:{cat}"), weight)?;
+        self.add(k, &format!("heat:{}:{hour}", dim("weekday")), weight)?;
+
         let month = day.get(..7).ok_or("missing date")?;
         self.bucket(
             k,
             &format!("h{}", hour.parse::<u32>()? % 24),
             &format!("{day}T{hour}"),
             automatic,
+            weight,
         )?;
-        self.bucket(k, &format!("d{}", self.sec / 86400 % 30), day, automatic)?;
+        self.bucket(
+            k,
+            &format!("d{}", self.sec / 86400 % 30),
+            day,
+            automatic,
+            weight,
+        )?;
         self.bucket(
             k,
             &format!("m{}", month[5..].parse::<u32>()? % 12),
             month,
             automatic,
+            weight,
         )?;
         if country != "ZZ" && country.len() == 2 && country.bytes().all(|c| c.is_ascii_uppercase())
         {
-            self.inc(k, &format!("geo:{country}"))?;
+            self.add(k, &format!("geo:{country}"), weight)?;
             self.put(k, &format!("seen:{country}"), self.sec);
         }
-        self.inc("counts", scope)?;
         Ok(())
     }
     fn remember(&mut self, key: &str, minute: i64, count: usize) -> Db<()> {
@@ -307,7 +345,7 @@ impl Batch<'_> {
         self.record(stack, kind, log, trace)?;
         let mut update = |base: &str| -> Db<()> {
             self.bump(base, dims, member)?;
-            self.online(base, member, false)?;
+
             let refs = format!("refs:{base}");
             let channel = if source != "none"
                 && self.get(&refs, source)?.is_none()
@@ -321,7 +359,7 @@ impl Batch<'_> {
             if channel != "_other" {
                 let scope = format!("{base}:~{channel}");
                 self.bump(&scope, dims, member)?;
-                self.online(&scope, member, false)?;
+
                 self.trace(stack, &format!("image:{scope}"), trace)?;
             }
             Ok(())

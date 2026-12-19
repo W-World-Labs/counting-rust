@@ -4,6 +4,8 @@ use super::*;
 use std::collections::BTreeMap;
 #[path = "reports.rs"]
 mod reports;
+#[path = "shards.rs"]
+mod shards;
 #[path = "traffic.rs"]
 mod traffic;
 type Db<T> = std::result::Result<T, Error>;
@@ -16,6 +18,7 @@ struct Batch<'a> {
     // All operations in one staged batch share a timestamp. Cache counts only
     // for pixel scopes, never the separately managed multi-tab homepage.
     live: HashMap<String, (usize, usize)>,
+    plan: Option<shards::Plan>,
     ms: i64,
     sec: i64,
 }
@@ -25,6 +28,7 @@ pub(super) fn stage(
     batch: &[Operation],
     pending: &Changes,
     frozen: &Changes,
+    pool: Option<&rayon_core::ThreadPool>,
 ) -> Db<(Changes, Vec<Value>)> {
     let ms = Utc::now().timestamp_millis();
     let mut b = Batch {
@@ -33,10 +37,16 @@ pub(super) fn stage(
         frozen,
         writes: Changes::new(),
         live: HashMap::new(),
+        plan: None,
         ms,
         sec: ms / 1000,
     };
     b.sweep()?;
+    if let Some(pool) = pool
+        && b.parallel(batch)?
+    {
+        return b.sharded(batch, pool);
+    }
     let mut answers = Vec::with_capacity(batch.len());
     for op in batch {
         answers.push(b.run(&op.args, &op.dims)?);
@@ -82,12 +92,15 @@ impl Batch<'_> {
             .unwrap_or(0))
     }
     fn inc(&mut self, key: &str, name: &str) -> Db<i64> {
+        self.add(key, name, 1)
+    }
+    fn add(&mut self, key: &str, name: &str, weight: i64) -> Db<i64> {
         let k = field(key, name);
         if let Some(Some(value)) = self.writes.get_mut(&k) {
             use std::fmt::Write;
             let next = value
                 .parse::<i64>()?
-                .checked_add(1)
+                .checked_add(weight)
                 .ok_or("counter overflow")?;
             value.clear();
             write!(value, "{next}")?;
@@ -98,7 +111,7 @@ impl Batch<'_> {
             .map(|s| s.parse::<i64>())
             .transpose()?
             .unwrap_or(0);
-        let n = old.checked_add(1).ok_or("counter overflow")?;
+        let n = old.checked_add(weight).ok_or("counter overflow")?;
         self.writes.insert(k, Some(n.to_string()));
         Ok(n)
     }
@@ -329,6 +342,7 @@ mod tests {
             frozen: &empty,
             writes: Changes::new(),
             live: HashMap::new(),
+            plan: None,
             ms: 1800000000123,
             sec: 1800000000,
         };
@@ -463,6 +477,94 @@ mod tests {
                 invoke(b, &["report", "p", "", "cookie", ""])?["telemetry"]["groups"][0][1],
                 30
             );
+            Ok(())
+        })
+    }
+    #[test]
+    fn shards_preserve_order_and_every_field() -> Db<()> {
+        with_batch(|b| {
+            b.put("trendStart", "", b.ms - 1);
+            b.put("points:p", "off", "0");
+            b.put("v2:p", "areaFields", 1023);
+            b.put("live:p", "expired", b.ms - 60124);
+            b.put("live:p", "previous", b.ms - 5000);
+            b.put("live:p", "00312345678", b.ms - 1000);
+            b.put("requests", "seq", 49990);
+            b.put("perf:C:image", "seq", 250);
+            for i in 0..511 {
+                b.put("as:p", &i.to_string(), 1);
+            }
+            let base = std::mem::take(&mut b.writes);
+            let fresh = || Batch {
+                table: b.table,
+                pending: &base,
+                frozen: b.frozen,
+                writes: Changes::new(),
+                live: HashMap::new(),
+                plan: None,
+                ms: b.ms,
+                sec: b.sec,
+            };
+            let pool = rayon_core::ThreadPoolBuilder::new()
+                .num_threads(4)
+                .build()?;
+            let mut ops = Vec::new();
+            for i in 0..64 {
+                let mut args = match i % 11 {
+                    0 => vec!["home", "C", "page", "{}", "{}", ""],
+                    1 => vec![
+                        "pixel",
+                        "C",
+                        "image:p:~none",
+                        "{}",
+                        "{}",
+                        "",
+                        "off",
+                        "guard",
+                    ],
+                    2 => vec![
+                        "pixel",
+                        "C",
+                        "image:p:~test",
+                        "{}",
+                        "{}",
+                        "",
+                        "docs",
+                        "guard",
+                    ],
+                    _ => vec!["pixel", "C", "image:p:~none", "{}", "{}", "", "", "guard"],
+                }
+                .into_iter()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+                args[3] = json!({"n":i}).to_string();
+                args[4] = args[3].clone();
+                args[5] = format!("{:03x}12345678", i % 17);
+                let dims = json!({"hour":"08","day":"2026-10-08","weekday":"4","traffic":if i<32 {"bot"} else {"human"},"asn":format!("AS{}",i/16),"locality":"US|Region|Town","country":"US","access":"mobile","exit":"none"});
+                ops.push(Operation {
+                    args,
+                    dims,
+                    reply: oneshot::channel().0,
+                });
+            }
+            assert!(fresh().parallel(&ops)?);
+            for offset in [0, 123] {
+                let mut serial = fresh();
+                let mut parallel = fresh();
+                serial.ms -= offset;
+                parallel.ms -= offset;
+                let answers = ops
+                    .iter()
+                    .map(|op| serial.run(&op.args, &op.dims))
+                    .collect::<Db<Vec<_>>>()?;
+                let (writes, values) = parallel.sharded(&ops, &pool)?;
+                assert_eq!(answers, values);
+                assert_eq!(serial.writes, writes);
+            }
+            ops[7].args[5] = "bad".into();
+            assert!(fresh().sharded(&ops, &pool).is_err());
+            ops[7].args = vec!["read".into()];
+            assert!(!fresh().parallel(&ops)?);
             Ok(())
         })
     }

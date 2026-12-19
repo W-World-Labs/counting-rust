@@ -1,5 +1,29 @@
 ### Reference tests · Linux x86_64 · 2026-12-19
 
+#### Single-process sharding · 2026-12-19
+
+Each arrow compares b5694d5 with the sharded build on the same machine. One process, one database, one hot image project, one referrer, rotating user agents and the same buffered HTTP client on both builds. Each cell is the median of three runs. Each run included both routes with 1,024 warmup and 22,000 timed requests each. All 3,039,168 requests across these 66 runs were verified after shutdown by reopening redb and checking both counts and every ID, method, path and status. The tests used loopback HTTP, RAM-backed storage, idle priority and one-second background persistence. They measure application throughput, with no TLS, external geolocation data or physical disk latency.
+
+The dual-socket host had 128 physical cores, 256 logical CPUs and 472 GiB of RAM. Its test group had a 25% memory ceiling. The four-worker runs used 32 logical CPUs for the service. Auto runs exposed all 256 at startup and selected 128 on one NUMA node. Both configurations chose eight aggregation workers. Each VM had eight logical CPUs and 8 GiB nominal RAM. Four CPUs ran the service, two drove traffic and two were reserved. Each VM test group had a 1 GiB ceiling and selected three aggregation workers.
+
+| System | HTTP workers | Clients | Home req/s | Change | Home P99 ms | Pixel req/s | Change | Pixel P99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Physical | 4 | 32 | 21,014 → 21,185 | +0.8% | 4.71 → 4.58 | 20,421 → 29,404 | +44.0% | 3.71 → 3.43 |
+| Physical | 4 | 128 | 29,021 → 29,214 | +0.7% | 9.08 → 9.02 | 19,948 → 40,234 | +101.7% | 9.23 → 6.59 |
+| Physical | 4 | 256 | 28,635 → 28,528 | -0.4% | 23.26 → 27.86 | 19,369 → 37,400 | +93.1% | 17.49 → 23.27 |
+| Physical · auto | 8 | 128 | 32,295 → 32,201 | -0.3% | 20.79 → 19.89 | 19,396 → 35,244 | +81.7% | 9.46 → 7.07 |
+| Physical · auto | 16 | 128 | 32,250 → 32,601 | +1.1% | 18.66 → 18.88 | 20,296 → 35,141 | +73.1% | 9.63 → 6.42 |
+| VM A | 4 | 32 | 4,464 → 4,205 | -5.8% | 19.92 → 21.28 | 7,185 → 8,658 | +20.5% | 10.76 → 10.92 |
+| VM A | 4 | 128 | 5,292 → 4,940 | -6.7% | 79.40 → 83.67 | 7,799 → 10,966 | +40.6% | 25.58 → 24.81 |
+| VM A | 4 | 256 | 4,542 → 4,486 | -1.2% | 175.22 → 180.21 | 7,439 → 10,226 | +37.5% | 49.90 → 44.40 |
+| VM B | 4 | 32 | 5,380 → 5,126 | -4.7% | 18.99 → 20.38 | 10,056 → 14,140 | +40.6% | 9.40 → 8.07 |
+| VM B | 4 | 128 | 5,591 → 5,630 | +0.7% | 85.98 → 82.63 | 10,978 → 17,230 | +57.0% | 23.59 → 20.59 |
+| VM B | 4 | 256 | 5,817 → 5,641 | -3.0% | 154.01 → 151.29 | 11,406 → 16,997 | +49.0% | 38.63 → 35.92 |
+
+At 128 clients and four HTTP workers on the physical machine, the pixel coordinator used 0.78 CPU and the aggregation workers together used 0.80 CPU, measured from thread scheduler time. Previously the writer used 1.00 CPU. These gains include combining identical dimensions and updating presence once per batch. For the home route, the HTTP threads used 3.95 CPUs and the shard pool used 0.01 CPU. At 256 clients both P99 values increased on that machine. Choose concurrency from latency measurements as well as throughput.
+
+#### Earlier measurements
+
 These are separate engineering measurements, not reruns on the release runner. Each row is the median of three rounds. Every process used a fresh private redb database and a loopback HTTP client. For each route, 1,024 warmup and 22,000 timed requests per process. After reopening each database, both PV counters and every request ID, method, route and status were checked. No TLS or external geolocation files. The temporary databases used RAM-backed filesystems, so these results do not establish durable disk throughput or power-loss safety.
 
 #### Virtual machines

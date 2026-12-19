@@ -67,8 +67,8 @@ def hardware(pid):
 
 def configuration(samples):
     rows = ["### Test configuration", "",
-            "| Backend | Allowed logical CPUs | Visible NUMA nodes | Host RAM GiB | HTTP workers | Cache ceiling MiB | Early checkpoint MiB |",
-            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
+            "| Backend | Allowed logical CPUs | Visible NUMA nodes | Host RAM GiB | HTTP workers | Shard workers | Cache ceiling MiB | Early checkpoint MiB |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for name in ("Standalone", "Redis"):
         subset = [s[1:] for s in samples if s[0] == name]
         if not subset:
@@ -88,9 +88,10 @@ def configuration(samples):
 def read_settings(text):
     workers = re.search(r"^Counting HTTP workers=(\d+)$", text, re.M)
     limits = re.search(r"^Counting redb cache_mib=(\d+) batch_mib=(\d+) instances=1$", text, re.M)
-    if not workers or not limits:
+    shards = re.search(r"^Counting redb shard_workers=(\d+)$", text, re.M)
+    if not workers or not limits or not shards:
         raise ValueError("Missing Standalone settings")
-    return int(workers[1]), int(limits[1]), int(limits[2])
+    return int(workers[1]), int(shards[1]), int(limits[1]), int(limits[2])
 
 
 def measure(mode, trial, exe, verify, configs):
@@ -158,7 +159,7 @@ def measure(mode, trial, exe, verify, configs):
                 startup.seek(0)
                 configs.append(("Standalone", *hardware(p.pid), *read_settings(startup.read())))
             elif mode == "everysec":
-                configs.append(("Redis", *hardware(p.pid), 2, None, None))
+                configs.append(("Redis", *hardware(p.pid), 2, None, None, None))
             for c, n in LOADS.items():
                 for route in ["home", "image"] if trial % 2 else ["image", "home"]:
                     w = max(50, c * 4)

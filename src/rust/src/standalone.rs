@@ -38,6 +38,7 @@ impl Store {
             cache,
             batch: limit,
         } = capacity::detect()?;
+        let pool = capacity::workers(cache)?;
         let path = dir.join("counting.redb");
         if !path.try_exists()?
             && (dir.join("counting.flushing").try_exists()?
@@ -98,9 +99,13 @@ impl Store {
                         )
                     });
                     let force = batch.iter().any(|op| op.args.is_empty());
-                    let Ok((changes, values)) =
-                        stage(&memory.view, &batch, &memory.pending, &memory.frozen)
-                    else {
+                    let Ok((changes, values)) = stage(
+                        &memory.view,
+                        &batch,
+                        &memory.pending,
+                        &memory.frozen,
+                        pool.as_ref(),
+                    ) else {
                         eprintln!("Standalone batch aborted");
                         continue;
                     };
@@ -156,6 +161,7 @@ fn execute(db: &Database, batch: &[Operation]) -> std::result::Result<Vec<Value>
         batch,
         &Changes::new(),
         &Changes::new(),
+        None,
     )?;
     checkpoint::apply(db, &changes, 0)?;
     Ok(values)

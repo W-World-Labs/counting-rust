@@ -151,3 +151,31 @@ fn respects_parent_limits_and_rejects_parent_traversal() {
     assert_eq!(headroom(&base, "/leaf", 300), 300);
     fs::remove_dir_all(base).unwrap();
 }
+
+fn lanes(cpus: usize, cache: usize) -> usize {
+    cpus.saturating_sub(1).min(cache / (64 << 20)).min(8)
+}
+
+pub(super) fn workers(cache: usize) -> std::result::Result<Option<rayon_core::ThreadPool>, Error> {
+    let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+    let n = lanes(cpus, cache);
+    eprintln!("Counting redb shard_workers={n}");
+    if n == 0 {
+        return Ok(None);
+    }
+    Ok(Some(
+        rayon_core::ThreadPoolBuilder::new()
+            .num_threads(n)
+            .thread_name(|i| format!("count-shard-{i}"))
+            .build()?,
+    ))
+}
+
+#[test]
+fn workers_follow_cpu_and_memory_limits() {
+    assert_eq!(lanes(1, 1024 << 20), 0);
+    assert_eq!(lanes(256, 32 << 20), 0);
+    assert_eq!(lanes(4, 256 << 20), 3);
+    assert_eq!(lanes(256, 128 << 20), 2);
+    assert_eq!(lanes(256, 1024 << 20), 8);
+}

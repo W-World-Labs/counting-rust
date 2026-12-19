@@ -15,11 +15,11 @@ from release_notes import merge, verify_assets
 class ReleaseChecks(unittest.TestCase):
     def test_config(self):
         raw = ("private host name\nCounting HTTP workers=4\n"
-               "Counting redb cache_mib=2048 batch_mib=128 instances=1\n")
-        self.assertEqual(read_settings(raw), (4, 2048, 128))
+               "Counting redb cache_mib=2048 batch_mib=128 instances=1\nCounting redb shard_workers=7\n")
+        self.assertEqual(read_settings(raw), (4, 7, 2048, 128))
         config = configuration([("Standalone", 8, 1, 16, *read_settings(raw)),
-                                ("Standalone", 8, 1, 16, 4, 2050, 128),
-                                ("Redis", 8, 1, 16, 2, None, None)])
+                                ("Standalone", 8, 1, 16, 4, 7, 2050, 128),
+                                ("Redis", 8, 1, 16, 2, None, None, None)])
         self.assertIn("2048–2050", config)
         self.assertNotIn("private", config)
         with self.assertRaises(ValueError):
