@@ -1,0 +1,45 @@
+name: Interactive demo
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'demo/**'
+      - 'src/web/tools.*'
+      - 'scripts/demo.py'
+      - '.github/workflows/demo.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: counting-pages
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          node --check demo/demo.js
+          node --check src/web/tools.js
+          python3 scripts/demo.py _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: stage
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v4

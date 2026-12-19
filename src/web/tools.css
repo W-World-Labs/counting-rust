@@ -1,0 +1,11 @@
+.kitFields{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:10px}
+.kitFields label,#kitStatus,.kitDialog p{color:#b9bbc3;font:13px/1.5 system-ui}
+.kitFields select{display:block;width:100%;margin-top:4px}
+#kitCode{display:block;box-sizing:border-box;resize:vertical;width:100%;min-height:65px;background:#0b0c0f;border:1px solid #36373c;border-radius:6px;padding:10px;margin:10px 0;color:#f7d3ce;font:12px/1.5 ui-monospace,monospace;overflow-wrap:anywhere}
+.kitRow{display:flex;flex-wrap:wrap;gap:7px;align-items:center}
+#kitCopy,#saveCard{background:#ff594f;color:#120909;border-color:#ff594f;font-weight:650}
+#kitStatus{margin:8px 0}
+.kitDialog{box-sizing:border-box;width:min(640px,94vw);max-height:90vh;padding:20px;color:#fff;background:#18191e;border:1px solid #383a40;border-radius:12px}
+.kitDialog canvas{width:100%;height:auto;display:block;border-radius:6px}
+.kitDialog::backdrop{background:#000b}
+.kitDialog [hidden]{display:none}

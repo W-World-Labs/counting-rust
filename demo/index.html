@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Counting · Interactive demo / 交互演示</title>
+<link rel="stylesheet" href="demo.css">
+<link rel="stylesheet" href="tools.css">
+<script defer src="tools.js"></script>
+<script defer src="demo.js"></script>
+</head>
+<body>
+<header><div class="wrap">
+<svg viewBox="0 0 34 32" width="34" aria-hidden="true"><path d="M3 23 8 11M11 28 21 4M20 25 28 7M29 22l3-7" fill="none" stroke="#ff594f" stroke-width="4.5"/></svg>
+<strong>Counting</strong><span class="flag" data-zh="演示数据">SAMPLE DATA</span>
+<select id="language" aria-label="Language / 语言"><option value="en">EN</option><option value="zh-CN">中文</option></select>
+<a href="https://github.com/W-World-Labs/counting-rust">GitHub ↗</a>
+</div></header>
+<main class="wrap">
+<p class="label" data-zh="公开报告　/　使用手册">PUBLIC REPORT　/　MANUAL</p>
+<div class="line"><h1 data-zh="哪些教程最受欢迎？">Which guide gets read?</h1>
+<a class="accent" href="https://github.com/W-World-Labs/counting-rust/releases/latest" data-zh="下载 Counting ↗">Get Counting ↗</a></div>
+<p data-zh="选择统计点，模拟一次访问，再生成图片代码或导出卡片。所有数字均为虚构，刷新即可重置。">Pick a point, simulate a view, then get the embed code or export a card. All numbers are synthetic. Reload to reset.</p>
+<div class="line tabs"><div id="filters" role="group" aria-label="Point / 统计点">
+<button data-point="" data-zh="全部页面">All pages</button>
+<button data-point="install" data-zh="安装教程">Install</button>
+<button data-point="faq" data-zh="常见问题">FAQ</button></div>
+<button class="accent" id="simulate" data-zh="＋ 模拟一次访问">+ Simulate a view</button></div>
+<div id="notice" role="status"></div>
+<section class="metrics">
+<div><span data-zh="累计访问">Page views</span><b id="pv"></b></div>
+<div><span data-zh="估算访客">Est. visitors</span><b id="uv"></b></div>
+<div><span data-zh="当前活跃">Active now</span><b id="active"></b></div>
+<div><span data-zh="在线峰值">Peak active</span><b id="peak"></b></div>
+</section>
+<div class="panes">
+<section><div class="line"><h2 data-zh="近 14 天访问">Views over 14 days</h2><output id="read"></output></div>
+<div id="plot"></div><div class="line axis"><span data-zh="13 天前">13 days ago</span><span data-zh="今天">Today</span></div></section>
+<section><h2 data-zh="来源域名">Referring domains</h2><div id="sources"></div></section>
+<section><h2 data-zh="嵌入与分享">Embed &amp; share</h2><div id="tools"></div></section>
+<section><h2 data-zh="在自己的网站使用">Use it on your site</h2>
+<ol>
+<li data-zh="启动 Counting。在首页创建报告，私密项目请先设置密码。">Start Counting and create a report. Set a password first for private statistics.</li>
+<li data-zh="选择统计点和格式，复制代码到对应页面。替换示例域名。">Choose a point and format. Copy the snippet into your page and replace the example host.</li>
+<li data-zh="访问页面，打开对应的 /r/ 报告核对计数。">Visit the page and check the count in its /r/ report.</li>
+</ol><a id="start" href="https://github.com/W-World-Labs/counting-rust" data-zh="阅读入门教程 ↗">Read the quick start ↗</a></section>
+</div>
+<footer data-zh="此演示不发送计数请求。页面由 GitHub Pages 托管。">This demo sends no counting requests. Hosted on GitHub Pages.</footer>
+</main>
+</body></html>

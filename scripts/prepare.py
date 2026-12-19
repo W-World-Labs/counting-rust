@@ -96,10 +96,11 @@ for screen in ('console','performance'):
 """ if screen=='console' else ''
     source = bootstrap.replace(' const page=',world+' const page=')
     if world:
+        css += (root/'web/tools.css').read_text()
+        source += (root/'web/tools.js').read_text()
         source += ' const worldData=await worldTask\n'
     if world:
         js = js.replace('regions.of(cc)', '(window.countingLanguage?.region(cc) || regions.of(cc))')
-        js = js.replace("prompt('复制以下内容',text)", "prompt(window.countingLanguage.text('复制以下内容'),text)")
         js = js.replace("!confirm('现有写入令牌将立即失效，继续吗？')", "!confirm(window.countingLanguage.text('现有写入令牌将立即失效，继续吗？'))")
         js = js.replace('\npresence()\nsetInterval', '\nawait presence()\nsetInterval')
     js += '\nwindow.countingReady?.()\n'

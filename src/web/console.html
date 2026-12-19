@@ -340,7 +340,7 @@ input,select{font-size:16px}
 header .brand{font-size:16px}
 .brand svg{width:21px}
 #guideBtn{border:0;padding:0}
-#guideBtn span{display:none}
+
 .tabs small{letter-spacing:0}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .tabs b{border:0;box-shadow:none}
@@ -361,16 +361,26 @@ header .brand{font-size:16px}
 .ipLine code{overflow-wrap:anywhere}#revealIP{flex:none}
 #localList span{padding:7px;border:1px solid #333}#earth path{cursor:pointer}
 #areaSelect,#regionSelect{max-width:min(210px,100%);min-width:0}
+#welcome{margin-bottom:16px;padding:18px;background:#171619;border:1px solid #443130;border-radius:10px}
+#welcome h2{font-size:17px;margin:0 0 6px}
+#welcome p{margin:6px 0 15px;color:#ccc}
+#welcome .row{gap:8px}
+#welcome[hidden]{display:none}
+a#firstDemo{color:#140805;background:#ff594f;border:0;font-weight:650}
+#guideLinks{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 </style>
-<header><a class="brand" href="/" aria-label="Counting 首页"><svg viewBox="0 0 34 32" aria-hidden="true"><path d="M3 23 8 11M11 28 21 4M20 25 28 7M29 22l3-7" fill="none" stroke="#ff594f" stroke-width="4.5"/></svg>Counting</a><a id="toData" href="/">访问分析</a><a id="toPerf" href="/performance">性能监控</a><span class="push"></span><span id="runtime"></span><small id="clock"></small><button id="guideBtn">接入<span>指南</span></button></header>
+<header><a class="brand" href="/" aria-label="Counting 首页"><svg viewBox="0 0 34 32" aria-hidden="true"><path d="M3 23 8 11M11 28 21 4M20 25 28 7M29 22l3-7" fill="none" stroke="#ff594f" stroke-width="4.5"/></svg>Counting</a><a id="toData" href="/">访问分析</a><a id="toPerf" href="/performance">性能监控</a><span class="push"></span><span id="runtime"></span><small id="clock"></small><button id="guideBtn">接入指南</button></header>
 <dialog id="quality" aria-labelledby="qualityTitle"><small class="kicker">COUNTING / IP</small><h2 id="qualityTitle">我的 IP 质量</h2><div id="qualityBody" role="status"></div><form method="dialog" class="row"><button>关闭</button></form></dialog>
 <dialog id="guide" aria-labelledby="gt"><small class="kicker">COUNTING / QUICKSTART</small><h2 id="gt">接入指南</h2>
 <h3>01　先创建报告</h3><p>在首页选择创建报告，保存标识。推荐设置密码，尤其是需要上报错误的项目。已使用的标识无法更改可见性。</p>
 <h3>02　嵌入透明图片</h3><p>从报告复制 HTML 或 Markdown。每次成功加载图片计一次访问，图片代理和缓存可能影响计数。下方是当前域名的示例路径。</p><code id="examplePixel"></code>
 <h3>03　查看统计</h3><p>通过报告链接查看来源、地区和性能。为不同页面添加统计点，即可在同一份报告中分别查看。</p><code id="exampleReport"></code>
 <h3>04　可选的错误上报</h3><p>私密报告中生成只写令牌，复制示例请求到应用。脱敏样本仅保留 7 天。请勿上传个人信息或密钥。</p>
+<div id="guideLinks"><a id="platformDocs" target="_blank" rel="noopener noreferrer">平台接入教程 ↗</a><a href="https://w-world-labs.github.io/counting-rust/" target="_blank" rel="noopener noreferrer">体验演示 ↗</a></div>
 <div class="row"><form method="dialog"><button>关闭指南</button></form></div></dialog>
 <div id="mast"><div><h1 id="heading"></h1><p id="caption"></p></div><div id="actions"><button id="find">打开报告</button><button id="create">＋ 创建报告</button></div></div>
+<aside id="welcome" hidden><h2>给第一个页面接入统计</h2><p>创建报告，复制图片代码，再打开接入页面查看首次访问。需要私密统计时，请先设置密码。</p>
+<div class="row"><a id="firstDemo" href="https://w-world-labs.github.io/counting-rust/" rel="noopener noreferrer" target="_blank">体验演示 ↗</a><button id="firstHelp">查看接入步骤</button><button id="firstHide">以后再说</button></div></aside>
 <nav id="nav"></nav><dialog id="finder" aria-labelledby="ft"><small class="kicker">COUNTING / REPORT</small><h2 id="ft">打开已有报告</h2><label for="slug">报告标识</label><input id="slug" maxlength="64" placeholder="例如 my-site" autocomplete="off"><small role="status" id="message"></small><div class="row"><button id="dismiss">取消</button><button id="open" class="active">打开报告</button></div></dialog><dialog id="creator"><form id="newreport" method="post" autocomplete="off">
 <small>COUNTING　/　NEW</small><h2>创建图片与报告</h2>
 <input type="hidden" name="action" value="create">
@@ -489,6 +499,7 @@ $('guideBtn').onclick=()=>{
  const name=tag||'my-site'
  $('examplePixel').textContent=location.origin+'/a/'+name+(point?'/'+point:'')+'.gif'
  $('exampleReport').textContent=location.origin+'/r/'+name+(point?'?point='+point:'')
+ $('platformDocs').href='https://github.com/W-World-Labs/counting-rust/blob/main/docs/INTEGRATIONS'+(document.documentElement.lang==='en'?'':'.zh-CN')+'.md'
  $('guide').showModal()
 }
 function timeNow(){$('clock').textContent=new Date().toISOString().slice(11,19)+' UTC'}
@@ -510,12 +521,9 @@ if(tag){
  slug.value=tag
  document.title=tag+(ref?' / '+ref:'')+' · 图片加载报告'
  tagNav()
+ try{localStorage.setItem('counting.quickstart.v1','done')}catch{}
 }
 $('random').onclick=randomTag
-async function copyValue(text,btn){
- try{await navigator.clipboard.writeText(text);btn.textContent='已复制';setTimeout(()=>btn.textContent=btn.dataset.label,1600)}
- catch{prompt('复制以下内容',text)}
-}
 function openReport(){
  const value=slug.value.trim()
  if(!/^[A-Za-z0-9_-]{1,64}$/.test(value)){$('message').textContent='请输入 1–64 个英文字母、数字、短横线或下划线';return}
@@ -547,6 +555,17 @@ $('newreport').onsubmit=e=>{
  $('newreport').action=location.origin+'/r/'+$('newtag').value
 }
 $('actions').hidden=!!tag
+if(!tag&&!technical){
+ const key='counting.quickstart.v1'
+ const dismiss=()=>{
+  $('welcome').hidden=true
+  try{localStorage.setItem(key,'done')}catch{}
+ }
+ try{$('welcome').hidden=localStorage.getItem(key)==='done'}catch{$('welcome').hidden=false}
+ $('firstHelp').onclick=()=>$('guideBtn').click()
+ $('firstHide').onclick=dismiss
+ $('newreport').addEventListener('submit',e=>{if(!e.defaultPrevented)dismiss()})
+}
 $('find').onclick=()=>{$('message').textContent='';$('finder').showModal();slug.focus()}
 $('dismiss').onclick=()=>$('finder').close()
 const fmt=v=>v==null?'—':v.toFixed(v>=10?1:3),sum=a=>a.reduce((x,y)=>x+y,0),pct=x=>(100*x).toFixed(1)+'%',red='#ff453f'
@@ -993,16 +1012,21 @@ function dimensionView(){
 }
 function project(){
  if(!tag)return
- const imageUrl=location.origin+'/a/'+tag+(point?'/'+point:'')+'.gif'
- const assets=[['图片地址',imageUrl],['报告地址',location.origin+'/r/'+tag+suffix(ref)],['HTML','<img src="'+imageUrl+'" width="1" height="1" alt="Counting 访问统计">'],['Markdown','![Counting 访问统计]('+imageUrl+')']]
  const rows=Object.values(points||{}).sort(byVolume).map(([name,n,state,uv])=>[
   '<a class="'+(name===point?'active':'')+'" href="/r/'+tag+'?point='+encodeURIComponent(name)+'">'+esc(name)+'</a>',num(n),num(uv),state?'启用':'暂停',
   secured?'<form method="post" action="/r/'+tag+'"><input type="hidden" name="point" value="'+esc(name)+'"><button name="action" value="'+(state?'pause':'resume')+'">'+(state?'暂停':'恢复')+'</button></form>':''
  ])
  $('project').innerHTML=panel('P1','统计点 · '+esc(tag),'PAGES', '<div id="points"><form id="pointForm" method="post" action="/r/'+tag+'"><input name="point" aria-label="新统计点" placeholder="页面名，如 article-01" pattern="[A-Za-z0-9_\\-]{1,48}" required maxlength="48"><button name="action" value="add">＋ 添加统计点</button></form>'+rule('<a href="/r/'+tag+'">项目总览 · '+num(projectCount)+' PV</a>',rows.length+' / 64')+(rows.length?table(['统计点','PV','UV','状态',''],rows):note('为不同页面分别生成图片链接。原有图片链接继续计入项目总览。'))+'</div>')+
- panel('P2',point?'嵌入 · '+esc(point):'嵌入 · 项目默认图片','SHARE','<div id="share">'+assets.map(([k],i)=>'<small>'+k+'</small><div class="asset"><input readonly aria-label="'+k+'" id="out'+i+'"><button data-copy="'+i+'" data-label="复制">复制</button></div>').join('')+'</div>'+note(secured?'统计点沿用项目密码。暂停后图片请求返回 410，历史统计保留。':'公开项目可用 /a/项目名/页面名.gif 自动增加统计点。请勿将个人信息用作名称。'))
+ panel('P2','生成嵌入代码','EMBED','<div id="share"></div>'+note(secured?'私密报告不提供分享卡片。请先添加统计点。':ref?'返回全部来源后可分享卡片。':'卡片使用当前报告的汇总数据。'))
  if(secured)telemetryView()
- assets.forEach(([,v],i)=>{$('out'+i).value=v})
+ const tools=()=>countingTools($('share'),{
+  tag,point,points:Object.values(points||{}),publicReport:secured===false&&!ref,
+  snapshot:()=>snapshot?.insights&&{
+   views:snapshot.insights.total,visitors:snapshot.insights.uv,peak:snapshot.peak,time:snapshot.now
+  }
+ })
+ tools()
+ $('language').addEventListener('change',tools)
 }
 function startAnalysis(){
  project()
@@ -1043,11 +1067,7 @@ function startAnalysis(){
  }
 }
 
-document.addEventListener('click',e=>{
- if(e.target.id==='reload'){location.reload();return}
- const d=e.target.dataset
- if(d.copy!==undefined)copyValue($('out'+d.copy).value,e.target)
-})
+$('reload')?.addEventListener('click',()=>location.reload())
 startAnalysis()
 document.addEventListener('visibilitychange',()=>document.hidden?leave():presence())
 window.addEventListener('pagehide',leave)

@@ -680,5 +680,15 @@
   "阶段波动最大": "Largest stage spread",
   "对照阶段耗时和响应头 Server-Timing 排查。分位差不能定位单次请求。": "Compare stages with the Server-Timing header. This gap cannot identify an individual request.",
   "需至少 20 个阶段样本且分位数有差异。": "Requires 20 samples per stage and a nonzero spread.",
-  "最近 6 个完整的 10 秒窗口，包含已记录的心跳和报告请求。": "Last six complete 10-second windows, including recorded heartbeats and reports."
+  "最近 6 个完整的 10 秒窗口，包含已记录的心跳和报告请求。": "Last six complete 10-second windows, including recorded heartbeats and reports.",
+  "平台接入教程 ↗": "Platform guides ↗",
+  "体验演示 ↗": "Try the demo ↗",
+  "给第一个页面接入统计": "Count your first page view",
+  "创建报告，复制图片代码，再打开接入页面查看首次访问。需要私密统计时，请先设置密码。": "Create a report, copy the image code and visit the page to see your first view. For a private report, set a password first.",
+  "查看接入步骤": "Show steps",
+  "以后再说": "Dismiss",
+  "生成嵌入代码": "Generate embed code",
+  "私密报告不提供分享卡片。请先添加统计点。": "Cards are unavailable for private reports. Add named points before using them.",
+  "返回全部来源后可分享卡片。": "Select all sources to share a card.",
+  "卡片使用当前报告的汇总数据。": "Cards show aggregate data for the current report."
 }
