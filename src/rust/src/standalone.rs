@@ -21,6 +21,22 @@ struct Operation {
 }
 pub struct Store(mpsc::Sender<Operation>);
 
+fn batch_limit(value: Option<&str>) -> std::result::Result<u64, Error> {
+    match value.unwrap_or("64").parse::<u64>() {
+        Ok(mib @ 8..=64) => Ok(mib * 1024 * 1024),
+        _ => Err("Expected COUNTING_REDB_BATCH_MIB between 8 and 64".into()),
+    }
+}
+
+#[test]
+fn batch_limit_is_bounded() {
+    assert_eq!(batch_limit(None).unwrap(), 64 << 20);
+    assert_eq!(batch_limit(Some("8")).unwrap(), 8 << 20);
+    for bad in ["", "7", "65", "-1", "18446744073709551615"] {
+        assert!(batch_limit(Some(bad)).is_err());
+    }
+}
+
 impl Store {
     pub fn open(dir: &std::path::Path) -> std::result::Result<(Self, String), Error> {
         if dir.join("presence.key").try_exists()? || dir.join("redis.sock").try_exists()? {
@@ -30,6 +46,11 @@ impl Store {
             Ok("always") => true,
             Ok("everysec") | Err(env::VarError::NotPresent) => false,
             _ => return Err("Expected COUNTING_REDB_SYNC=everysec or always".into()),
+        };
+        let limit = match env::var("COUNTING_REDB_BATCH_MIB") {
+            Ok(value) => batch_limit(Some(&value))?,
+            Err(env::VarError::NotPresent) => batch_limit(None)?,
+            Err(err) => return Err(err.into()),
         };
         let path = dir.join("counting.redb");
         if !path.try_exists()?
@@ -69,7 +90,7 @@ impl Store {
             }
         };
         tx.commit()?;
-        let mut memory = Memory::open(db, dir.to_owned(), &key, strict)?;
+        let mut memory = Memory::open(db, dir.to_owned(), &key, strict, limit)?;
         let (send, mut recv) = mpsc::channel::<Operation>(512);
         let (ready, start) = std::sync::mpsc::channel();
         std::thread::Builder::new()

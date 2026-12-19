@@ -325,6 +325,16 @@ header .brand{font-size:16px}
 @media(max-width:680px){#nav #reload{margin-left:0}
 #runtime{display:none}
 #actions:empty{display:none}}
+#diagnostics{margin-bottom:14px;background:var(--surface);border:1px solid var(--edge);border-radius:10px}
+#diagnostics .pad{display:grid;grid-template-columns:1fr 1fr 1fr;gap:22px}
+#diagnostics .pad>div{min-width:0}
+#diagnostics .rule{margin-top:0}
+#diagnostics select{font:inherit;color:var(--ink);background:var(--surface);border:1px solid var(--edge);border-radius:5px;padding:3px 6px}
+#diagnostics strong{font:600 25px ui-monospace,monospace}
+#diagnostics output{display:flex;align-items:baseline;gap:12px;margin:10px 0;font-variant-numeric:tabular-nums}
+#diagnostics .note{margin:6px 0 0}
+#diagnostics .bar span{width:42%;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:900px){#diagnostics .pad{grid-template-columns:1fr;gap:14px}}
 </style>
 <header><a class="brand" href="/" aria-label="Counting 首页"><svg viewBox="0 0 34 32" aria-hidden="true"><path d="M3 23 8 11M11 28 21 4M20 25 28 7M29 22l3-7" fill="none" stroke="#ff594f" stroke-width="4.5"/></svg>Counting</a><a id="toData" href="/">访问分析</a><a id="toPerf" href="/performance">性能监控</a><span class="push"></span><span id="runtime"></span><small id="clock"></small><button id="guideBtn">接入<span>指南</span></button></header>
 <dialog id="guide" aria-labelledby="gt"><small class="kicker">COUNTING / QUICKSTART</small><h2 id="gt">接入指南</h2>
@@ -334,11 +344,11 @@ header .brand{font-size:16px}
 <h3>04　可选的错误上报</h3><p>私密报告中生成只写令牌，复制示例请求到应用。脱敏样本仅保留 7 天。请勿上传个人信息或密钥。</p>
 <div class="row"><form method="dialog"><button>关闭指南</button></form></div></dialog>
 <div id="mast"><div><h1 id="heading"></h1><p id="caption"></p></div><div id="actions"></div></div>
-<nav id="nav"></nav><main id="main"></main>
+<nav id="nav"></nav><section id="diagnostics" aria-busy="true"><div class="tabs"><b>慢请求诊断</b></div></section><main id="main"></main>
 <footer><b>Counting · MIT</b>　UTC 时间 · 访问统计包含自动请求和测试流量 · 来源与设备低频项合并（少于 3 次） · IP 属地及 ASN 由 <a href="https://db-ip.com">DB-IP Lite</a> 提供 · CC BY 4.0</footer>
 <script nonce="__NONCE__">
 const {database="Redis",cityMeta,telemetry,feed,point="",points=[],overflow=0,projectCount=0,rates={},technical=false,stack,count,stats:S,tag,ref,refs,allCount,untagged,low,protected:secured,profiles,bench}=__DATA__
-const $=s=>document.getElementById(s),labels={A:'PHP',B:'Node.js',C:'Rust'},kinds={telemetry:'错误上报',atlas:'地图数据',page:'页面访问',read:'只读 JSON',image:'图片请求',presence:'在线刷新',report:'报告',performance:'性能页',other:'其他'},names={init:'入口初始化',geo:'IP 属地',asn:'ASN 网络',city:'省市定位',link:'网络分类',detail:'请求信息',classify:'来源解析',open:'打开数据库',lock:'写锁与校验',redis:database,log:'明细写入',bucket:'聚合与提交',report:'访问汇总',profile:'性能汇总',render:'渲染与编码',tracecommit:'性能记录入库',ledgercommit:database+' 提交（含日志）',full:'含日志总耗时',total:'提交前耗时'}
+const $=s=>document.getElementById(s),labels={A:'PHP',B:'Node.js',C:'Rust'},kinds={telemetry:'错误上报',atlas:'地图数据',page:'页面访问',read:'只读 JSON',image:'图片请求',presence:'在线刷新',report:'报告',performance:'性能页',other:'其他'},names={dimensions:'统计维度',init:'入口初始化',geo:'IP 属地',asn:'ASN 网络',city:'省市定位',link:'网络分类',detail:'请求信息',classify:'来源解析',open:'打开数据库',lock:'写锁与校验',redis:database,log:'明细写入',bucket:'聚合与提交',report:'访问汇总',profile:'性能汇总',render:'渲染与编码',tracecommit:'性能记录入库',ledgercommit:database+' 提交（含日志）',full:'含日志总耗时',total:'提交前耗时'}
 let kind=Object.hasOwn(kinds,location.hash.slice(1))?location.hash.slice(1):'page',dimension='country',metric=2,mode='page'
 
 const suffix=(source,isPerf=false)=>{
@@ -384,12 +394,41 @@ function plot(a,h=105,bars=false,second=[]){
 }
 const desc=(a,b)=>'<div class="legend"><span>'+a+'</span><span>'+b+'</span></div>'
 const note=s=>'<p class="note">'+s+'</p>'
+// Only aggregate profile data enters the diagnostic summary.
+function diagnose(p,limit,keys){
+ const total=p?.phases?.total
+ if(!total||p.n<3||total[5]!==p.n||p.hist?.length!==16||sum(p.hist)!==p.n)return null
+ const slow=sum(p.hist.slice(5+Math.log2(limit)))
+ const stages=keys.filter(k=>!['total','full','ledgercommit'].includes(k)&&p.phases[k]?.[5]>=3)
+ const cost=k=>p.phases[k][0]*p.phases[k][5]
+ const spread=k=>p.phases[k][2]-p.phases[k][1]
+ const ranked=stages.sort((a,b)=>cost(b)-cost(a)).slice(0,3).map(k=>[k,cost(k)])
+ const tail=stages.filter(k=>p.phases[k][5]>=20&&spread(k)>0).sort((a,b)=>spread(b)-spread(a))[0]
+ return {slow,ranked,tail,gap:tail?spread(tail):null}
+}
+const slowShare=(d,n)=>d?'<strong>'+pct(d.slow/n)+'</strong>'+d.slow+' / '+n:'等待更多样本'
+let limit=16
+function diagnostics(p){
+ const root=$('diagnostics'),d=diagnose(p,limit,Object.keys(names))
+ const selector='<select id="limit" aria-label="慢请求阈值">'+[1,4,16,64,256].map(n=>'<option value="'+n+'" '+(limit===n?'selected':'')+'>≥ '+n+' ms</option>').join('')+'</select>'
+ const summary=rule('慢请求占比',selector)+'<output id="slow" aria-live="polite">'+slowShare(d,p.n)+'</output>'+note('每类最近 256 条，仅计提交前耗时，不含日志提交和网络。')
+ const costs=rule('阶段累计耗时','ms')+(d?.ranked.length?d.ranked.map(([k,v],i)=>bar(names[k],v,d.ranked[0][1],fmt(v),'',i?'#aaa':red)).join(''):note('等待更多样本'))
+ const tail=rule('阶段波动最大','P95 − P50')+(d?.tail?'<output><strong>'+fmt(d.gap)+' ms</strong><span>'+names[d.tail]+'</span></output>'+note('对照阶段耗时和响应头 Server-Timing 排查。分位差不能定位单次请求。'):note('需至少 20 个阶段样本且分位数有差异。'))
+ root.innerHTML='<div class="tabs"><span class="idx">Δ</span><b>慢请求诊断</b><small>'+(tag?'图片请求':kinds[kind])+'</small></div><div class="pad"><div>'+summary+'</div><div>'+costs+'</div><div>'+tail+'</div></div>'
+ root.removeAttribute('aria-busy')
+ $('limit').onchange=e=>{
+  limit=Number(e.target.value)
+  const next=diagnose(p,limit,Object.keys(names))
+  if(next)$('slow').innerHTML=slowShare(next,p.n)
+ }
+}
 function render(){
  $('runtime').textContent=stack+' / '+labels[stack]+' × '+database
  $('nav').innerHTML='<span class="push"></span>'+buttons(kinds,kind,'kind')+'<button id="reload">↻ 刷新页面</button>'
 
  if(tag){kind='page';tagNav()}
  const p=profiles[kind]||{n:0,errors:0,workers:0,trend:[],hist:[],phases:{}},a=p.phases,T=a.total||[],keys=Object.keys(names).filter(k=>k!=='total'&&a[k]),rank=keys.slice().sort((x,y)=>a[y][metric]-a[x][metric]),hot=rank[0]
+ diagnostics(p)
  const trend=p.trend.map(g=>g.total),max=Math.max(0,...trend)
  const hour=Array.from({length:24},(_,i)=>S.hour?.[String(i).padStart(2,'0')]||0),total=sum(hour)
  const phaseTable=table(['步骤 / ms','均值','P50','P95','P99','峰值','样本'],[...keys,...(a.total?['total']:[])].map(k=>[k===hot?'<em>'+names[k]+'</em>':names[k],...a[k].slice(0,5).map(fmt),a[k][5]]))
@@ -400,7 +439,7 @@ function render(){
  const b=bench?.[mode]||[]
  $('main').innerHTML=
 
- panel('01',tag?'图片性能':'实时吞吐','REDIS / LOG',tag?metrics([['图片 PV',count],['样本数',p.n]])+note('仅当前技术栈的本报告请求。'):Object.entries(labels).map(([k,v])=>rule(k+' · '+v,((rates[k]||0)/60).toFixed(2)+' 请求/s')).join('')+note('三站分别统计最近 6 个完整的 10 秒窗口。包含心跳、报告等已写入日志的请求。')+metrics([['本栈记录',rates[stack]||0],['所选样本',p.n]]))+
+ panel('01',tag?'图片性能':'实时吞吐',database+' / LOG',tag?metrics([['图片 PV',count],['样本数',p.n]])+note('仅当前技术栈的本报告请求。'):Object.entries(labels).filter(([k])=>database!=='redb'||k===stack).map(([k,v])=>rule(k+' · '+v,((rates[k]||0)/60).toFixed(2)+' 请求/s')).join('')+note(database==='redb'?'最近 6 个完整的 10 秒窗口，包含已记录的心跳和报告请求。':'三站分别统计最近 6 个完整的 10 秒窗口。包含心跳、报告等已写入日志的请求。')+metrics([['本栈记录',rates[stack]||0],['所选样本',p.n]]))+
  panel('02','请求延迟','LATENCY / MS',metrics([['平均',fmt(T[0])],['P50',fmt(T[1])],['P95','<em>'+fmt(T[2])+'</em>'],['P99',fmt(T[3])],['最大',fmt(T[4])]])+rule('应用总耗时　<em>━ '+(names[hot]||'')+'</em>','每 8 次均值 · 峰值 '+fmt(max)+' ms')+plot(trend,122,false,p.trend.map(g=>g[hot]||0))+desc('较早 · '+trend.length+' 组','最近完整组 →')+metrics([['窗口样本',p.n],['异常 ≥400',p.errors],['进程标记',p.workers],['跨度 / s',p.span??'—']]),true)+
  panel('03','延迟分布','HISTOGRAM',rule('按 2 倍间隔分桶','请求数')+(p.n?plot(p.hist,112,true)+desc('<0.063 ms','1 → 1024+ ms')+rule('最慢区间','≥ 1024 ms · '+p.hist[15])+[1,4,16,64].map((v,i)=>{const n=sum(p.hist.slice(0,5+2*i));return bar('< '+v+' ms',n,p.n,n,pct(n/p.n))}).join(''):empty()))+
  panel('04','阶段耗时','STAGE MATRIX',phaseTable+rule('平均耗时占比','总计 '+fmt(T[0])+' ms')+'<div class="segments">'+keys.map((k,i)=>'<i title="'+names[k]+' '+pct(a[k][0]/T[0])+'" style="background:'+(k===hot?red:'hsl(0 0% '+(32+60*i/keys.length)+'%)')+';flex:'+a[k][0]+'"></i>').join('')+'</div>'+note('总耗时截止响应体编码完成。应用总耗时未计入最终日志写入与网络，实测端到端耗时包含两者。各阶段分位数不能相加。'),true)+

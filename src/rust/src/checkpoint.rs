@@ -11,7 +11,6 @@ use std::{
 };
 pub(super) type Changes = BTreeMap<String, Option<String>>;
 type Check<T> = std::result::Result<T, Error>;
-const LIMIT: u64 = 8 * 1024 * 1024;
 const WAL: &str = "counting.wal";
 const FLUSHING: &str = "counting.flushing";
 
@@ -57,11 +56,13 @@ pub(super) struct Memory {
     worker: Option<JoinHandle<bool>>,
     journal: File,
     bytes: u64,
+    limit: u64,
+    frame: Vec<u8>,
     strict: bool,
     last: Instant,
 }
 impl Memory {
-    pub fn open(db: Database, dir: PathBuf, secret: &str, strict: bool) -> Check<Self> {
+    pub fn open(db: Database, dir: PathBuf, secret: &str, strict: bool, limit: u64) -> Check<Self> {
         let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes())?;
         mac.update(b"counting-wal-v1\0");
         let tx = db.begin_read()?;
@@ -122,6 +123,8 @@ impl Memory {
             worker: None,
             journal,
             bytes: 0,
+            limit,
+            frame: Vec::new(),
             strict,
             last: Instant::now(),
         })
@@ -144,7 +147,7 @@ impl Memory {
         if self.worker.as_ref().is_some_and(|w| w.is_finished()) {
             self.join()?;
         }
-        if !force && self.bytes < LIMIT && self.last.elapsed() < Duration::from_secs(1) {
+        if !force && self.bytes < self.limit && self.last.elapsed() < Duration::from_secs(1) {
             return Ok(());
         }
         self.join()?;
@@ -186,16 +189,18 @@ impl Memory {
             return Ok(());
         }
         self.seq += 1;
-        let mut frame = vec![0; 64];
-        serde_json::to_writer(&mut frame, &(self.seq, &changes))?;
+        let frame = &mut self.frame;
+        frame.resize(64, 0);
+        serde_json::to_writer(&mut *frame, &(self.seq, &changes))?;
         let (tag, body) = frame.split_at_mut(64);
         let mut mac = self.mac.clone();
         mac.update(body);
         hex::encode_to_slice(mac.finalize().into_bytes(), tag)?;
         frame.push(b'\n');
-        self.journal.write_all(&frame)?;
+        self.journal.write_all(frame)?;
         self.bytes += frame.len() as u64;
         self.pending.extend(changes);
-        self.checkpoint(false)
+        // The writer checks for rotation once per batch, including idle ticks.
+        Ok(())
     }
 }

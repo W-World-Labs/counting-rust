@@ -670,5 +670,15 @@
   "全部匹配": "all matched",
   "含请求日志写入": "includes log writes",
   "单位": "unit",
-  "连接失败，请稍后重试。": "Connection failed. Please try again later."
+  "连接失败，请稍后重试。": "Connection failed. Please try again later.",
+  "统计维度": "Dimensions",
+  "慢请求诊断": "Slow request diagnostics",
+  "慢请求阈值": "Slow request threshold",
+  "慢请求占比": "Slow requests",
+  "每类最近 256 条，仅计提交前耗时，不含日志提交和网络。": "Last 256 per type. Excludes log commit and network time.",
+  "阶段累计耗时": "Cumulative time by stage",
+  "阶段波动最大": "Largest stage spread",
+  "对照阶段耗时和响应头 Server-Timing 排查。分位差不能定位单次请求。": "Compare stages with the Server-Timing header. This gap cannot identify an individual request.",
+  "需至少 20 个阶段样本且分位数有差异。": "Requires 20 samples per stage and a nonzero spread.",
+  "最近 6 个完整的 10 秒窗口，包含已记录的心跳和报告请求。": "Last six complete 10-second windows, including recorded heartbeats and reports."
 }
