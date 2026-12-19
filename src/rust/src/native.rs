@@ -318,6 +318,7 @@ impl Batch<'_> {
             "manage" => self.manage(k, a, b, d)?,
             "visible" => self.visible(k, a, b)?,
             "pulse" => self.online("@", k, true)?,
+            "card" => self.card(k, a)?,
             "live" | "report" => self.report(k, a, b, d, op == "live")?,
             _ => return Err("Unknown operation".into()),
         })

@@ -17,6 +17,8 @@ with tempfile.TemporaryDirectory() as root:
         sock.bind(('127.0.0.1',0))
         port = sock.getsockname()[1]
     env = dict(PATH='', PORT=str(port))
+    if os.getenv('COUNTING_TEST_PUBLIC_CARD'):
+        env['COUNTING_GITHUB_TOKEN'] = os.environ['COUNTING_TEST_PUBLIC_CARD']
     invalid = [{'COUNTING_HTTP_WORKERS': value} for value in ('0', '65', 'bad')]
     if sys.platform.startswith('linux'):
         invalid.extend([{'COUNTING_NUMA': value} for value in ('bad', '999999')])
@@ -66,6 +68,17 @@ with tempfile.TemporaryDirectory() as root:
         assert len(set(ids))==60
         assert read('/api/data/r/demo')['count']==60
         assert read('/api/data/r/demo?point=one&source=example.org')['count']==60
+        card='/card/demo.svg?repo=W-World-Labs/counting-rust'
+        request('/card/demo.svg?repo=bad/..',400)
+        request(card+'&point=missing',404)
+        request(card+'&source=example.org',400)
+        request('/card/missing.svg?repo=owner/repo',404)
+        if 'COUNTING_GITHUB_TOKEN' in env:
+            svg=request(card+'&point=one')[1]
+            assert b'<svg' in svg and b'>60</text>' in svg and '—'.encode() not in svg
+            assert request(card+'&lang=zh-CN')[1].count('估算访客'.encode())==1
+            assert read('/api/data/r/demo')['count']==60
+            print('Live GitHub Stars and public SVG verified')
         db=Path(root)/'counting-data/counting.redb'
         assert db.stat().st_mode & 0o077==0
         assert db.parent.stat().st_mode & 0o077==0

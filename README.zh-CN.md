@@ -8,7 +8,7 @@
 
 [![GitHub Stars · Counting](https://w-world-labs.github.io/counting-rust/github.zh-CN.svg)](https://github.com/W-World-Labs/counting-rust/stargazers)
 
-[给你的 README 添加动态卡片](docs/GITHUB-CARD.zh-CN.md)
+[给你的 README 添加动态卡片](docs/GITHUB-CARD.zh-CN.md) · 在首页输入仓库和公开项目即可生成 Markdown，无需 Actions。请使用 main 源码版。
 
 [下载程序](https://github.com/W-World-Labs/counting-rust/releases/latest) · [部署与运维](OPERATIONS.md) · [分享使用案例](https://github.com/W-World-Labs/counting-rust/issues/new?template=showcase.md) · [MIT](LICENSE)
 

@@ -1,5 +1,6 @@
 mod access;
 mod analytics;
+mod card;
 mod cgi;
 mod dashboard;
 #[cfg(any(target_os = "linux", test))]
@@ -72,6 +73,7 @@ struct App {
     key: String,
     worker: String,
     trust_proxy: bool,
+    github_token: Option<String>,
     hashes: tokio::sync::Semaphore,
     geo: analytics::Geo,
     dir: PathBuf,
@@ -297,6 +299,7 @@ async fn run(
         key,
         worker: id()[..16].into(),
         trust_proxy: !is_cgi && env::var("COUNTING_TRUST_PROXY").as_deref() == Ok("1"),
+        github_token: setting("COUNTING_GITHUB_TOKEN").filter(|s| !s.is_empty()),
         hashes: tokio::sync::Semaphore::new(4),
         geo: analytics::Geo::load(&dir)?,
         bench: if !is_cgi || page.starts_with("/api/data/performance") {
@@ -619,6 +622,11 @@ async fn route(app: &Arc<App>, h: &mut Hit, body: &[u8]) -> Result<Response> {
     }
     if h.method != Method::GET && h.method != Method::HEAD {
         return Err(405);
+    }
+    if let Some(project) = path.strip_prefix("/card/").and_then(|v| v.strip_suffix(".svg")) {
+        h.kind = "card".into();
+        h.path = path.clone();
+        return card::render(app, h, project).await;
     }
     if api {
         if tag.is_none() && !matches!(page, "/overview" | "/performance") {

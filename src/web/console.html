@@ -222,7 +222,7 @@ button.active,a.active:not(header a),.zoom button[aria-pressed=true]{background:
 h1{margin:0;font-size:clamp(23px,2vw,32px);line-height:1.22;letter-spacing:-.04em;font-weight:620;overflow-wrap:anywhere}
 #mast p{margin:6px 0 0;color:var(--muted);font-size:12px}
 #mast>div{min-width:0}
-#actions{display:flex;gap:8px;align-items:center}
+#actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 #actions button,#actions a,#submit{padding:8px 15px;font-weight:550;min-height:37px}
 #create,#submit{background:#fb544b;border:1px solid #ff786e;color:#170904;font-weight:650}
 #create:hover,#submit:hover{background:#ff776e}
@@ -378,7 +378,7 @@ a#firstDemo{color:#140805;background:#ff594f;border:0;font-weight:650}
 <h3>04　可选的错误上报</h3><p>私密报告中生成只写令牌，复制示例请求到应用。脱敏样本仅保留 7 天。请勿上传个人信息或密钥。</p>
 <div id="guideLinks"><a id="platformDocs" target="_blank" rel="noopener noreferrer">平台接入教程 ↗</a><a href="https://w-world-labs.github.io/counting-rust/" target="_blank" rel="noopener noreferrer">体验演示 ↗</a></div>
 <div class="row"><form method="dialog"><button>关闭指南</button></form></div></dialog>
-<div id="mast"><div><h1 id="heading"></h1><p id="caption"></p></div><div id="actions"><button id="find">打开报告</button><button id="create">＋ 创建报告</button></div></div>
+<div id="mast"><div><h1 id="heading"></h1><p id="caption"></p></div><div id="actions"><button id="githubOpen">GitHub README</button><button id="find">打开报告</button><button id="create">＋ 创建报告</button></div></div>
 <aside id="welcome" hidden><h2>给第一个页面接入统计</h2><p>创建报告，复制图片代码，再打开接入页面查看首次访问。需要私密统计时，请先设置密码。</p>
 <div class="row"><a id="firstDemo" href="https://w-world-labs.github.io/counting-rust/" rel="noopener noreferrer" target="_blank">体验演示 ↗</a><button id="firstHelp">查看接入步骤</button><button id="firstHide">以后再说</button></div></aside>
 <nav id="nav"></nav><dialog id="finder" aria-labelledby="ft"><small class="kicker">COUNTING / REPORT</small><h2 id="ft">打开已有报告</h2><label for="slug">报告标识</label><input id="slug" maxlength="64" placeholder="例如 my-site" autocomplete="off"><small role="status" id="message"></small><div class="row"><button id="dismiss">取消</button><button id="open" class="active">打开报告</button></div></dialog><dialog id="creator"><form id="newreport" method="post" autocomplete="off">
@@ -566,6 +566,7 @@ if(!tag&&!technical){
  $('firstHide').onclick=dismiss
  $('newreport').addEventListener('submit',e=>{if(!e.defaultPrevented)dismiss()})
 }
+$('githubOpen').onclick=()=>githubCard(document.body)
 $('find').onclick=()=>{$('message').textContent='';$('finder').showModal();slug.focus()}
 $('dismiss').onclick=()=>$('finder').close()
 const fmt=v=>v==null?'—':v.toFixed(v>=10?1:3),sum=a=>a.reduce((x,y)=>x+y,0),pct=x=>(100*x).toFixed(1)+'%',red='#ff453f'

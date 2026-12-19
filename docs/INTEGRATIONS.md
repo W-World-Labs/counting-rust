@@ -73,11 +73,7 @@ In `docs/install.mdx`, insert a self-closing image in the article body. See [MDX
 
 ## GitHub README and Markdown
 
-In a public report, select **Share stats card**, download the PNG and copy the card link. Commit the PNG next to your README and paste the Markdown. Clicking the snapshot opens the report. Replace the PNG to update it. Password-protected and source-filtered reports have no sharing controls. To link to the demo instead, use this card.
-
-```md
-[![Counting · Interactive demo](https://w-world-labs.github.io/counting-rust/card.svg)](https://w-world-labs.github.io/counting-rust/)
-```
+Use a [dynamic card](GITHUB-CARD.md) for Stars, estimated visitors and page views. For a fixed snapshot, export a PNG from a public report.
 
 ### Transparent counter
 

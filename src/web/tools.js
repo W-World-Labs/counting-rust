@@ -21,7 +21,7 @@ function countingTools(root, {tag, point, points, publicReport, snapshot, demo =
     <textarea id="kitCode" aria-label="${t('嵌入代码','Embed code')}" readonly rows="3" spellcheck="false"></textarea>
     <div class="kitRow">
       <button type="button" id="kitCopy">${t('复制代码','Copy code')}</button>
-      ${publicReport ? '<button type="button" id="kitShare">' + t('分享统计卡片','Share stats card') + '</button>' : ''}
+      ${publicReport ? '<button type="button" id="kitGithub">GitHub README</button><button type="button" id="kitShare">' + t('分享统计卡片','Share stats card') + '</button>' : ''}
       <a href="${guide}" target="_blank" rel="noopener noreferrer">${t('平台教程 ↗','Platform guides ↗')}</a>
     </div>
     <p id="kitStatus" role="status"></p>`
@@ -58,6 +58,7 @@ function countingTools(root, {tag, point, points, publicReport, snapshot, demo =
     }
   }
   if (!publicReport) return
+  find('kitGithub').onclick = () => githubCard(root, tag, selector.value, demo)
   // A card describes the report being viewed, never a point selected only in the generator.
   find('kitShare').onclick = () => {
     const data = snapshot()
@@ -158,4 +159,77 @@ function countingTools(root, {tag, point, points, publicReport, snapshot, demo =
       }
     }, 'image/png')
   }
+}
+
+// A public SVG link, independent of the one-time PNG export.
+function githubCard(root, project='', selected='', demo=false) {
+  const en = document.documentElement.lang === 'en'
+  const t = (cn, english) => en ? english : cn
+  const dialog = document.createElement('dialog')
+  dialog.className = 'kitDialog githubCard'
+  dialog.setAttribute('translate','no')
+  dialog.setAttribute('aria-labelledby','githubTitle')
+  dialog.innerHTML = `<h2 id="githubTitle">${t('GitHub 动态卡片','GitHub README card')}</h2>
+    <p>${t('在 README 展示仓库 Star、网站估算访客和浏览量。仅限公开项目。','Show Stars, estimated visitors and page views in your README. Public projects only.')}</p>
+    <form><label>${t('GitHub 仓库','GitHub repository')}<input name="repo" required maxlength="170" placeholder="https://github.com/owner/repo" autocomplete="off"></label>
+    <div class="kitFields">
+    <label>${t('统计项目','Project')}<input name="project" required maxlength="64" placeholder="my-site"></label>
+    <label>${t('统计点（可选）','Point (optional)')}<input name="point" maxlength="48" placeholder="docs"></label></div>
+    <p>${t('GitHub 会缓存图片。Star 暂时不可用时显示 —。','GitHub may cache images. Unavailable Stars appear as —.')}</p>
+    <div class="kitRow"><button class="accent" type="submit">${t('生成并复制 Markdown','Generate & copy Markdown')}</button>
+    <button type="button">${t('关闭','Close')}</button></div></form>
+    <p role="status"></p><textarea hidden rows="4" readonly aria-label="Markdown"></textarea><div class="preview"></div>`
+  root.append(dialog)
+  const form = dialog.querySelector('form')
+  const fields = form.elements
+  fields.project.value = project
+  fields.point.value = selected
+  const msg = dialog.querySelector('[role=status]')
+  const code = dialog.querySelector('textarea')
+  const preview = dialog.querySelector('.preview')
+  dialog.onclose = () => dialog.remove()
+  dialog.querySelector('[type=button]').onclick = () => dialog.close()
+  form.oninput = () => {
+    code.hidden = true
+    code.value = msg.textContent = ''
+    preview.replaceChildren()
+  }
+  form.onsubmit = async e => {
+    e.preventDefault()
+    form.oninput()
+    const repo = fields.repo.value.trim().replace(/^https:\/\/github\.com\//i,'').replace(/\/$/,'').replace(/\.git$/i,'')
+    const tag = fields.project.value.trim(), point = fields.point.value.trim()
+    if (!/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9_.-]{1,100}$/i.test(repo) || /-\/|\/\.{1,2}$/.test(repo)
+        || !/^[a-z0-9_-]{1,64}$/i.test(tag) || !/^[a-z0-9_-]{0,48}$/i.test(point)) {
+      msg.textContent = t('请检查仓库地址、项目和统计点。','Check the repository, project and point.')
+      return
+    }
+    const host = demo ? 'https://stats.example.org' : location.origin
+    const image = host + '/card/' + tag + '.svg?repo=' + repo + (point?'&point='+point:'') + (en?'':'&lang=zh-CN')
+    const report = host + '/r/' + tag + (point?'?point='+point:'')
+    code.value = '[![Counting · ' + repo + '](' + image + ')](' + report + ')'
+    code.hidden = false
+    const note = demo || location.protocol !== 'https:' ? t('请替换为自己的 HTTPS 域名。','Replace the host with your public HTTPS domain.') : ''
+    if (!demo) {
+      const img = new Image()
+      img.alt = repo
+      img.onerror = () => {
+        if (!preview.contains(img)) return
+        msg.textContent = t('预览失败，请确认项目公开且统计点存在。','Preview failed. Check project visibility and point.')
+        img.remove()
+      }
+      preview.replaceChildren(img)
+      img.src = image
+    }
+    msg.textContent = t('已生成。','Generated. ') + note
+    try {
+      await navigator.clipboard.writeText(code.value)
+      if (msg.textContent.startsWith(t('已生成','Generated'))) msg.textContent = t('已复制。','Copied. ') + note
+    } catch {
+      code.focus()
+      code.select()
+      msg.textContent = t('请按 Ctrl+C 或 ⌘C 复制。','Press Ctrl+C or ⌘C to copy. ') + note
+    }
+  }
+  dialog.showModal()
 }

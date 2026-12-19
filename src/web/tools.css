@@ -9,3 +9,8 @@
 .kitDialog canvas{width:100%;height:auto;display:block;border-radius:6px}
 .kitDialog::backdrop{background:#000b}
 .kitDialog [hidden]{display:none}
+.githubCard label{display:block;font:14px/1.6 system-ui;color:#ddd}
+.githubCard input,.githubCard textarea{display:block;background:#101114;color:#fff;border:1px solid #494b55;border-radius:6px;width:100%;padding:10px;box-sizing:border-box;margin:5px 0 12px}
+.githubCard textarea{font:13px/1.4 monospace;overflow-wrap:anywhere}
+.githubCard img{display:block;width:100%;height:auto}
+.githubCard .accent{background:#ff594f;color:#110909;border-color:#ff594f}

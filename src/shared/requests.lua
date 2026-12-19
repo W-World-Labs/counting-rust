@@ -350,6 +350,27 @@ if op=='hit' or op=='pixel' or op=='home' then
  if ARGV[6]=='shell' then return out({count=n}) end
  return out({count=n,rows=c('HGETALL',p..'groups:@')})
 end
+if op=='card' then
+ if digest(k)~='' or (total(k)==0 and c('HEXISTS',p..'reports',k)==0)
+  or (a~='' and not registered(k,a)) then return 'null' end
+ local scope=pointKey(k,a)
+ return out({total(scope),c('PFCOUNT',p..'uv:'..scope)})
+end
+-- Shared across CGI processes. Reserve refreshes atomically before network I/O.
+if op=='stars' then
+ local key=p..'stars:'..k
+ local old=c('GET',key)
+ if old then return old end
+ local budget=p..'stars:budget'
+ if tonumber(c('GET',budget) or '0')>=48 then return 'null' end
+ if c('INCR',budget)==1 then c('EXPIRE',budget,3600) end
+ c('SETEX',key,300,'null')
+ return 'true'
+end
+if op=='stars-set' then
+ c('SETEX',p..'stars:'..k,3600,a)
+ return 'true'
+end
 if op=='report' or op=='live' then
  local secret=digest(k)~=''
  if secret and c('GET',p..'grant:'..b)~=k then return out({error=401}) end

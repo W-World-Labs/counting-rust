@@ -1,47 +1,25 @@
-# 自动更新的 GitHub README 卡片
+# 在 GitHub README 显示动态统计卡片
 
-[![Counting Stars](https://w-world-labs.github.io/counting-rust/github.zh-CN.svg)](https://github.com/W-World-Labs/counting-rust/stargazers)
+先从 [main 构建 Counting Rust](../OPERATIONS.md#源码构建)，通过公网 HTTPS 提供服务。动态 SVG 接口在 v2.4.0 之后加入。[在线演示](https://w-world-labs.github.io/counting-rust/)只生成示例链接。
 
-卡片读取当前仓库的 Star 数，还可以展示 Counting 公开报告中的网站估算访客和浏览量。打开 README 不会触发网站计数。
+1. 在 Counting 首页点击 **GitHub README**。也可以直接进入公开报告，在生成嵌入代码的区域选择统计点。
+2. 粘贴公开仓库地址，例如 `https://github.com/W-World-Labs/counting-rust`，填入公开统计项目标识。统计点留空就展示全站数据。
+3. 点击**生成并复制 Markdown**，确认预览后粘贴到 README。无需配置 GitHub Actions、上传图片或提供个人令牌。
 
-1. 将 [github_card.py](../scripts/github_card.py) 复制到自己仓库的 `scripts/` 目录，无需额外安装 Python 包。
-2. 要展示网站数据，在仓库的 Actions 变量中添加 `COUNTING_REPORT`，填入公开报告地址，如 `https://stats.example.org/r/manual` 或 `https://stats.example.org/r/manual?point=install`。留空只显示 Star。不要填写凭据。脚本不发送 Cookie，也不跟随重定向。
-3. 已经使用 Actions 部署 Pages 的项目，只需在上传前加入下面的 **Render** 步骤，把 `_site` 换成自己的输出目录。如果尚未使用 Pages，选择 GitHub Actions 作为发布源，将完整示例保存为 `.github/workflows/card.yml`，手动运行一次。部署新的 Pages 产物会替换原站点。
-4. 替换以下 OWNER 和 REPO。使用自定义域名时，请换成自己的 Pages 地址。点击目标也可以换成公开报告。
+假设你的 Counting 域名是 `stats.example.org`，项目标识为 `manual`，生成的链接如下。
 
 ```md
-[![项目统计](https://OWNER.github.io/REPO/github.zh-CN.svg)](https://github.com/OWNER/REPO)
+[![Counting · W-World-Labs/counting-rust](https://stats.example.org/card/manual.svg?repo=W-World-Labs/counting-rust&lang=zh-CN)](https://stats.example.org/r/manual)
 ```
 
-计划每小时更新，任务排队和图片缓存可能造成延迟。请以卡片上的 UTC 时间为准。刷新失败会保留上一次发布的数据。要停止展示网站数据，请删除变量并重新部署，缓存副本可能暂时仍可见。
+卡片展示 GitHub Star 数、网站估算访客和浏览量。点击可打开原报告。仓库和项目由填写者选择，卡片不验证二者的归属关系。网站上仍需保留统计图片。卡片请求单独记入请求日志，不增加网站浏览量。
 
-```yaml
-name: README card
-on:
-  workflow_dispatch:
-  schedule:
-    - cron: '17 * * * *'
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-jobs:
-  card:
-    runs-on: ubuntu-latest
-    environment: github-pages
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Render
-        env:
-          GH_TOKEN: ${{ github.token }}
-          COUNTING_REPORT: ${{ vars.COUNTING_REPORT }}
-        run: |
-          mkdir -p _site
-          python3 scripts/github_card.py _site
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-      - uses: actions/deploy-pages@v4
-```
+## 接口
+
+`GET /card/{项目}.svg?repo=组织/仓库&point=docs&lang=zh-CN`
+
+查询参数中只有 `repo` 必填。语言可选 `zh-CN` 或默认的 `en`。参数错误返回 400。项目或统计点不存在、项目受密码保护时统一返回 404，即使浏览器已登录也一样。
+
+Counting 只查询 GitHub 公开仓库 API。Star 成功后缓存一小时，失败后等待五分钟再试。单个进程或共享 Redis 数据库每小时最多发起 48 次新查询。GitHub 不可用、仓库私有或额度耗尽时，Star 显示「—」。每次请求到达源站都会读取最新的网站统计。完整 SVG 允许缓存五分钟，GitHub 图片代理也可能延迟更新。
+
+匿名 API 额度不足时，运营者可在服务环境中设置 `COUNTING_GITHUB_TOKEN`，使用仅能读取公开元数据的专用令牌。不要把凭据放进 Markdown 或查询参数。

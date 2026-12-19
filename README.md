@@ -8,7 +8,7 @@ Choose Install or FAQ, simulate a view, copy an embed snippet and export a PNG. 
 
 [![GitHub Stars · Counting](https://w-world-labs.github.io/counting-rust/github.svg)](https://github.com/W-World-Labs/counting-rust/stargazers)
 
-[Add an auto-updating card to your README](docs/GITHUB-CARD.md)
+[Add an auto-updating card to your README](docs/GITHUB-CARD.md) · Enter a repository and public project on the home page. No Actions needed. Build from main for this feature.
 
 [Download](https://github.com/W-World-Labs/counting-rust/releases/latest) · [Try a sample report](#try-a-sample-report) · [Deployment guide](OPERATIONS.md) · [MIT](LICENSE)
 

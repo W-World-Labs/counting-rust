@@ -40,6 +40,8 @@ jobs:
             test "counting-rust ${GITHUB_REF_NAME#v}" = "$(target/release/counting-rust --version)"
           fi
       - name: Check startup and recovery
+        env:
+          COUNTING_TEST_PUBLIC_CARD: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'W-World-Labs/counting-rust' && github.token || '' }}
         run: python3 test/standalone.py target/release/counting-rust
       - name: Verify the first-report tutorial
         run: python3 examples/first_report.py target/release/counting-rust --check

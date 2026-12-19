@@ -102,6 +102,23 @@ impl Batch<'_> {
         };
         Ok(json!(code))
     }
+    pub(super) fn card(&self, tag: &str, point: &str) -> Db<Value> {
+        if self.private(tag)?
+            || (self.get("reports", tag)?.is_none() && self.total(tag)? == 0)
+            || (!point.is_empty() && self.get(&format!("points:{tag}"), point)?.is_none())
+        {
+            return Ok(Value::Null);
+        }
+        let scope = if point.is_empty() {
+            tag.to_owned()
+        } else {
+            format!("{tag}:!{point}")
+        };
+        Ok(json!([
+            self.total(&scope)?,
+            self.unique(&format!("uv:{scope}"))?
+        ]))
+    }
     pub(super) fn report(
         &mut self,
         k: &str,

@@ -1,47 +1,25 @@
-# An auto-updating GitHub README card
+# A dynamic card for your GitHub README
 
-[![Counting Stars](https://w-world-labs.github.io/counting-rust/github.svg)](https://github.com/W-World-Labs/counting-rust/stargazers)
+Build Counting Rust from [main](../OPERATIONS.md) and serve it over HTTPS. The SVG endpoint was added after v2.4.0. The [demo](https://w-world-labs.github.io/counting-rust/) generates example links only.
 
-The card reads Stars from the current GitHub repository. Optionally add estimated visitors and page views from a public Counting report. These measure your website traffic. Viewing the card never loads the tracking pixel.
+1. On the Counting home page choose **GitHub README**. From a public report, choose a point in the embed generator first if you want a page-specific card.
+2. Paste a public repository URL such as `https://github.com/W-World-Labs/counting-rust` and enter your public Counting project ID. Leave **Point** empty for the whole site.
+3. Click **Generate & copy Markdown**. Check the preview and paste the snippet into your README. No GitHub Actions, image upload or visitor token required.
 
-1. Copy [github_card.py](../scripts/github_card.py) into your repository under `scripts/`. No Python packages are required.
-2. To add traffic, set the Actions repository variable `COUNTING_REPORT` to a public address like `https://stats.example.org/r/manual` or `https://stats.example.org/r/manual?point=install`. Leave it unset for Stars only. Never enter credentials. The reader sends no cookies and does not follow redirects.
-3. For an existing GitHub Actions Pages site, add the **Render** step below before uploading your artifact. Replace `_site` with your output directory. For a new site, select GitHub Actions as the Pages source and save the entire example as `.github/workflows/card.yml`. Run it manually once. Deploying a new Pages artifact replaces the previous site.
-4. Replace OWNER and REPO below with your own names. Use your actual Pages URL for a custom domain. You can link the card to the public report instead of the repository.
+For example, if your Counting host is `stats.example.org` and your project is `manual`, the generated Markdown looks like this.
 
 ```md
-[![Project stats](https://OWNER.github.io/REPO/github.svg)](https://github.com/OWNER/REPO)
+[![Counting · W-World-Labs/counting-rust](https://stats.example.org/card/manual.svg?repo=W-World-Labs/counting-rust)](https://stats.example.org/r/manual)
 ```
 
-The workflow is scheduled hourly. Runner delays and image caches can make the display older. Check the UTC timestamp. Failed refreshes leave the last published values visible. Remove the variable and redeploy to stop publishing traffic. Cached copies may persist.
+The SVG shows repository Stars plus estimated visitors and page views from Counting. The link opens the report. The person embedding the card chooses the pairing. It does not prove ownership. Keep the tracking image on your website. Card requests enter the request log without incrementing the website's views.
 
-```yaml
-name: README card
-on:
-  workflow_dispatch:
-  schedule:
-    - cron: '17 * * * *'
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-jobs:
-  card:
-    runs-on: ubuntu-latest
-    environment: github-pages
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Render
-        env:
-          GH_TOKEN: ${{ github.token }}
-          COUNTING_REPORT: ${{ vars.COUNTING_REPORT }}
-        run: |
-          mkdir -p _site
-          python3 scripts/github_card.py _site
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: _site
-      - uses: actions/deploy-pages@v4
-```
+## Endpoint
+
+`GET /card/{project}.svg?repo=owner/repository&point=docs&lang=zh-CN`
+
+Only `repo` is required. Choose `en` (default) or `zh-CN`. Malformed parameters return 400. Unknown projects, unknown points and private projects return 404 even with an authenticated cookie.
+
+Counting only queries the public GitHub repository API. It caches successful Star counts for one hour and backs off for five minutes on failure. Up to 48 fresh lookups per hour per process or shared Redis database are allowed. If GitHub is unavailable, the repository is private or the budget is exhausted, the Star field shows a dash. Website metrics are read on every origin request. Complete SVGs allow five minutes of caching. GitHub's image proxy may delay changes further.
+
+If anonymous API requests are limited, the operator can set `COUNTING_GITHUB_TOKEN` in the service environment using a dedicated token with public metadata access only. Never put credentials in Markdown or query strings.

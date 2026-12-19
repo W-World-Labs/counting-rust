@@ -46,6 +46,12 @@ async function check(browser, base, demo) {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
 
   await goto('/')
+  await page.click('#githubOpen')
+  await page.fill('.githubCard [name=repo]','https://evil.example/owner/repo')
+  await page.fill('.githubCard [name=project]','manual')
+  await page.click('.githubCard [type=submit]')
+  assert.equal(await page.isVisible('.githubCard textarea'),false)
+  await page.keyboard.press('Escape')
   await page.click('#firstHelp')
   await page.keyboard.press('Escape')
   await page.click('#firstHide')
@@ -56,6 +62,14 @@ async function check(browser, base, demo) {
   await page.selectOption('#kitPoint', 'install')
   await page.click('#kitCopy')
   assert.match(await page.evaluate(() => navigator.clipboard.readText()), /manual\/install\.gif/)
+  await page.click('#kitGithub')
+  await page.fill('.githubCard [name=repo]', 'https://github.com/W-World-Labs/counting-rust')
+  await page.click('.githubCard [type=submit]')
+  await page.waitForFunction(()=>document.querySelector('.githubCard img')?.naturalWidth>0)
+  assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),
+    '[![Counting · W-World-Labs/counting-rust]('+base+'/card/manual.svg?repo=W-World-Labs/counting-rust&point=install)]('+base+'/r/manual?point=install)')
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  await page.keyboard.press('Escape')
   await exportCard(base+'/r/manual', 'counting-manual.png')
   await page.selectOption('#language','zh-CN')
   assert.equal(await page.innerText('#kitShare'), '分享统计卡片')
@@ -72,6 +86,10 @@ async function check(browser, base, demo) {
   await goto('/r/hidden')
   assert(await page.isVisible('#kitCopy'))
   assert.equal(await page.locator('#kitShare').count(),0)
+  assert.equal(await page.locator('#kitGithub').count(),0)
+  const blocked = await ctx.request.get(base+'/card/hidden.svg?repo=owner/repo')
+  assert.equal(blocked.status(),404)
+  assert(blocked.headers()['x-counting-id'])
   assert.deepEqual(errors,[])
 }
 
