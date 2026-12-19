@@ -2,8 +2,14 @@ mod access;
 mod analytics;
 mod cgi;
 mod dashboard;
+#[cfg(any(target_os = "linux", test))]
+mod numa;
 mod portal;
 mod standalone;
+
+#[cfg(all(target_os = "linux", target_env = "musl"))]
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 use axum::{
     Router,
@@ -92,8 +98,35 @@ impl App {
         serde_json::from_str(&s).map_err(|_| 503)
     }
 }
-#[tokio::main(worker_threads = 2)]
-async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let mut workers = 2;
+    if env::var_os("GATEWAY_INTERFACE").is_none()
+        && env::args_os().nth(1).is_some_and(|v| v == "standalone")
+    {
+        #[cfg(target_os = "linux")]
+        numa::configure()?;
+        let available = std::thread::available_parallelism()?.get();
+        workers = match env::var("COUNTING_HTTP_WORKERS") {
+            Err(env::VarError::NotPresent) => {
+                available.min(if cfg!(target_os = "linux") { 4 } else { 2 })
+            }
+            value => value?
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=64).contains(n))
+                .ok_or("Expected COUNTING_HTTP_WORKERS between 1 and 64")?
+                .min(available),
+        };
+        eprintln!("Counting HTTP workers={workers}");
+    }
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(workers)
+        .enable_all()
+        .build()?
+        .block_on(run())
+}
+
+async fn run() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let is_cgi = env::var_os("GATEWAY_INTERFACE").is_some();
     let cgi_start = is_cgi.then(Instant::now);
     let cfg: Value = match (is_cgi, option_env!("COUNTING_CGI_CONFIG")) {

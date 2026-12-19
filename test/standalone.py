@@ -17,6 +17,13 @@ with tempfile.TemporaryDirectory() as root:
         sock.bind(('127.0.0.1',0))
         port = sock.getsockname()[1]
     env = dict(PATH='', PORT=str(port))
+    invalid = [{'COUNTING_HTTP_WORKERS': value} for value in ('0', '65', 'bad')]
+    if sys.platform.startswith('linux'):
+        invalid.extend([{'COUNTING_NUMA': value} for value in ('bad', '999999')])
+    for setting in invalid:
+        fail = subprocess.run([exe, 'standalone'], env={**env, **setting}, cwd=root,
+                              capture_output=True, timeout=5)
+        assert fail.returncode != 0 and not list(Path(root).iterdir())
     host = f'127.0.0.1:{port}'
     def start():
         p = subprocess.Popen([exe,'standalone'],env=env,cwd=root)
@@ -42,6 +49,9 @@ with tempfile.TemporaryDirectory() as root:
         return json.loads(request(path)[1])
     p=start()
     try:
+        if sys.platform.startswith('linux'):
+            allowed = os.sched_getaffinity(0)
+            assert os.sched_getaffinity(p.pid) <= allowed
         assert read('/?read=1')['database']=='redb'
         assert b'curtain' in request('/')[1]
         assert read('/api/data/overview')['count']==1

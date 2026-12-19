@@ -31,6 +31,17 @@ Single executable with an embedded dashboard and redb. [Download](https://github
 
 ## 2.2 持久化与升级
 
+### Linux CPU 与 NUMA
+
+Standalone 在创建工作线程和打开数据库前选择 CPU。无需安装 numactl。CGI 和 Redis 模式保留原有线程设置。
+
+- `COUNTING_NUMA=auto` 是 Linux 默认值。多节点机器从允许的内存节点中选择可用逻辑 CPU 数最多的节点，相同时选择编号最低者。只绑定进程原本允许的 CPU 子集。单节点保留现有亲和性。系统不允许自动配置时继续启动并输出提示。
+- `COUNTING_NUMA=1` 手动指定节点 1。节点不存在、被限制或没有可用 CPU 时启动失败。使用 `COUNTING_NUMA=off` 可完全沿用外部调度。选择节点后优先在本地分配新内存，保留已有内存策略。系统可能拒绝修改内存策略或回退到其他节点，启动日志中 `memory=inherited` 表示沿用原策略。
+- `COUNTING_HTTP_WORKERS` 可设为 1 到 64，实际值受可用并行度限制。Linux 默认最多 4 个，其他平台默认最多 2 个。优先在实际流量下对比 2 和 4 个线程的吞吐和 P99。redb 保持单写入线程，工作线程数无需与 CPU 数相等。
+- Linux musl 构建静态链接 mimalloc（MIT，见 docs/mimalloc.license），编译需要目标平台的 C 工具链。通用 x86_64 构建保留 Intel 与 AMD 的兼容路径，SHA-256 由 sha2 在运行时选择支持的指令。请勿向未知 CPU 分发针对本机构建的专用二进制。
+
+### 提交与恢复
+
 默认 `COUNTING_REDB_SYNC=everysec`。首页和图片各用一次操作更新 PV、聚合和请求明细。内存合并同一键的多次修改，查询可立即读取最新状态。后台约每秒将变更提交到 redb，恢复日志累计到 64 MiB 时提前提交。写入跟不上时服务会等待，避免无限积压。
 
 - 图片按项目、统计点和来源分别维护在线人数。每批首次访问该范围时扫描在线成员并清理过期项，同批后续访问按访客原有时间更新人数，批次结束后释放缓存。PV 和请求明细逐条写入，首页多标签心跳独立处理。
