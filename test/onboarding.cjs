@@ -20,13 +20,16 @@ async function check(browser, base, demo) {
     await page.goto(base + path)
     await page.waitForSelector('html:not(.loading)')
   }
-  async function exportCard() {
+  async function exportCard(target, name) {
     await page.click('#kitShare')
+    await page.click('#copyCard')
+    const markdown = await page.evaluate(() => navigator.clipboard.readText())
+    assert(markdown.endsWith('](./' + name + ')](' + target + ')'))
     const download = page.waitForEvent('download')
     await page.click('#saveCard')
     const file = await download
     assert.equal(await file.failure(), null)
-    assert.match(file.suggestedFilename(), /\.png$/)
+    assert.equal(file.suggestedFilename(), name)
     await page.click('#closeCard')
   }
   await page.goto(demo)
@@ -36,7 +39,7 @@ async function check(browser, base, demo) {
   assert.notEqual(before, await page.innerText('#pv'))
   await page.selectOption('#kitFormat', 'Markdown')
   assert.equal(await page.inputValue('#kitCode'), '![](https://stats.example.org/a/manual/faq.gif)')
-  await exportCard()
+  await exportCard('https://w-world-labs.github.io/counting-rust/', 'counting-manual-faq.png')
   await page.setViewportSize({width:375,height:780})
   await page.selectOption('#language', 'zh-CN')
   assert.match(await page.innerText('h1'), /教程/)
@@ -53,10 +56,12 @@ async function check(browser, base, demo) {
   await page.selectOption('#kitPoint', 'install')
   await page.click('#kitCopy')
   assert.match(await page.evaluate(() => navigator.clipboard.readText()), /manual\/install\.gif/)
-  await exportCard()
+  await exportCard(base+'/r/manual', 'counting-manual.png')
   await page.selectOption('#language','zh-CN')
   assert.equal(await page.innerText('#kitShare'), '分享统计卡片')
   assert.equal(await page.inputValue('#kitPoint'), 'install')
+  await goto('/r/manual?point=install')
+  await exportCard(base+'/r/manual?point=install', 'counting-manual-install.png')
   await goto('/r/manual?source=example.org')
   assert.equal(await page.locator('#kitShare').count(), 0)
 

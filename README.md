@@ -4,7 +4,9 @@
 
 **Self-hosted analytics for websites, documentation and Markdown.** Add one transparent image to a page. Open its report to see which pages get read, where requests come from and when activity peaks.
 
-Choose Install or FAQ, simulate a view, copy an embed snippet and export a PNG. The demo uses synthetic data and sends no tracking requests. The new dashboard tools are available on `main`. [Build from source](OPERATIONS.md#源码构建) to use them before the next release.
+Choose Install or FAQ, simulate a view, copy an embed snippet and export a PNG. The demo uses synthetic data and sends no tracking requests.
+
+[![Counting · Interactive demo](https://w-world-labs.github.io/counting-rust/card.svg)](https://w-world-labs.github.io/counting-rust/)
 
 [Download](https://github.com/W-World-Labs/counting-rust/releases/latest) · [Try a sample report](#try-a-sample-report) · [Deployment guide](OPERATIONS.md) · [MIT](LICENSE)
 

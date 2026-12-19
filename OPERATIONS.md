@@ -139,9 +139,9 @@ python3 test/release.py
 python3 scripts/benchmark.py target/release/counting-rust target/release/examples/verify_ledger Benchmark.md
 ```
 
-每次推送正式版本标签（如 `v2.3.0`）时，GitHub Actions 的 **Release benchmark** 会用该标签的源码构建 Rust 服务，测首页与图片在 1、10、32 并发下的吞吐和延迟。每种模式测三轮。重启存储并核对所有请求 ID、方法、路径、状态码和 PV 后，工作流才会创建或更新草稿中的 Benchmark 表格。原有说明会保留。分支上手动运行只生成测试报告。
+每次推送正式版本标签（如 `v2.4.0`）时，GitHub Actions 的 **Release benchmark** 会用该标签的源码构建 Rust 服务，测首页与图片在 1、10、32 并发下的吞吐和延迟。每种模式测三轮。重启存储并核对所有请求 ID、方法、路径、状态码和 PV 后，工作流才会创建或更新草稿中的 Benchmark 表格。原有说明会保留。分支上手动运行只生成测试报告。
 
-发布者上传三个系统压缩包和 `SHA256SUMS`，确认草稿后运行 `gh workflow run release-benchmark.yml --ref v2.3.0 -f publish=true`，将示例标签换成待发布版本。工作流复测、下载校验压缩包并更新表格，任何一步失败均不会通过该工作流发布。已发布的版本不会自动改写。直接在 GitHub 网页手动发布会绕过这项检查。
+发布者上传三个系统压缩包和 `SHA256SUMS`，确认草稿后运行 `gh workflow run release-benchmark.yml --ref v2.4.0 -f publish=true`，将示例标签换成待发布版本。工作流复测、下载校验压缩包并更新表格，任何一步失败均不会通过该工作流发布。已发布的版本不会自动改写。直接在 GitHub 网页手动发布会绕过这项检查。
 
 ## 仪表盘与接口
 

@@ -1,5 +1,11 @@
 # Counting Rust
 
+## 2.4.0 · 2026-12-19
+
+- Explore the [online demo](https://w-world-labs.github.io/counting-rust/) with sample traffic, dismissible first-visit help in the dashboard and a point-aware embed generator.
+- Export public snapshots as PNG and link them from a GitHub README. See the [six platform guides](docs/INTEGRATIONS.md).
+- 新增[在线演示](https://w-world-labs.github.io/counting-rust/)、首次访问引导和按统计点生成嵌入代码。公开报告可导出 PNG 并复制 GitHub 卡片链接。详见[六个平台的接入教程](docs/INTEGRATIONS.zh-CN.md)。
+
 ## 2.3.0 · 2026-12-19
 
 - Standalone parallelizes analytics for a single hot project while keeping one ordered redb commit path. CPU availability and memory limits determine the initial pools.

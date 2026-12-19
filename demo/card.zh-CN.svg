@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="196" viewBox="0 0 720 196">
+<title>Counting · 演示数据</title>
+<rect width="720" height="196" rx="14" fill="#101114"/>
+<g font-family="system-ui,sans-serif" fill="#fafafa">
+<path fill="#ff594f" d="M30 29h5v15h-5zM38 21h5v23h-5zM46 26h5v18h-5zM54 34h5v10h-5z"/>
+<text x="70" y="44" font-size="24" font-weight="700">Counting</text>
+<text x="690" y="41" text-anchor="end" fill="#ff857e" font-size="15">打开在线演示 ↗</text>
+<g fill="#b9bbc3" font-size="14"><text x="30" y="89">访问量</text><text x="164" y="89">估算访客</text><text x="300" y="89">在线峰值</text></g>
+<g font-size="35" font-weight="600"><text x="28" y="132">4,286</text><text x="162" y="132">3,257</text><text x="299" y="132">92</text></g>
+<text x="30" y="172" fill="#b9bbc3" font-size="14">演示数据 · 14 天</text>
+<rect x="433" y="102" width="12" height="48" rx="2" fill="#707582"/><rect x="451" y="99" width="12" height="51" rx="2" fill="#707582"/><rect x="469" y="95" width="12" height="55" rx="2" fill="#707582"/><rect x="487" y="77" width="12" height="73" rx="2" fill="#707582"/><rect x="505" y="98" width="12" height="52" rx="2" fill="#707582"/><rect x="523" y="106" width="12" height="44" rx="2" fill="#707582"/><rect x="541" y="103" width="12" height="47" rx="2" fill="#707582"/><rect x="559" y="72" width="12" height="78" rx="2" fill="#707582"/><rect x="577" y="71" width="12" height="79" rx="2" fill="#707582"/><rect x="595" y="81" width="12" height="69" rx="2" fill="#707582"/><rect x="613" y="61" width="12" height="89" rx="2" fill="#707582"/><rect x="631" y="56" width="12" height="94" rx="2" fill="#707582"/><rect x="649" y="91" width="12" height="59" rx="2" fill="#707582"/><rect x="667" y="75" width="12" height="75" rx="2" fill="#ff594f"/>
+</g></svg>

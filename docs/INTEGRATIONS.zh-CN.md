@@ -73,6 +73,14 @@ import Counting from '../components/Counting.astro'
 
 ## GitHub README 与 Markdown
 
+在公开报告中点击「分享统计卡片」，下载 PNG 并复制卡片链接。把 PNG 和 README 放到仓库的同一目录，粘贴 Markdown 后一起提交。点击图片可打开原报告。图片仅展示导出时的数据，更新时请替换 PNG。密码保护或按来源筛选的报告没有分享入口。也可以直接贴下面的演示卡片。
+
+```md
+[![Counting · 在线演示](https://w-world-labs.github.io/counting-rust/card.zh-CN.svg)](https://w-world-labs.github.io/counting-rust/)
+```
+
+### 透明计数图片
+
 复制下方 Markdown 到文档中。[GitHub 会代理外部图片](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/about-anonymized-urls)。统计只覆盖到达 Counting 的请求。缓存命中可能没有新请求，来源位置与浏览器也可能反映代理服务器的信息。
 
 ```md

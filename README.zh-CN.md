@@ -4,7 +4,9 @@
 
 **给网站、博客和 Markdown 文档加一张透明图片，就能在自己的服务器上看访问统计。** 你可以比较不同教程的阅读量，了解读者从哪里来，查看活跃高峰出现的时间。
 
-选择安装教程或常见问题，模拟访问、复制代码、导出统计卡片。演示使用虚构数据，不发送计数请求。新界面已合并到 `main`，正式版更新前可先[从源码构建](OPERATIONS.md#源码构建)。
+选择安装教程或常见问题，模拟访问、复制代码、导出统计卡片。演示使用虚构数据，不发送计数请求。
+
+[![Counting · 在线演示](https://w-world-labs.github.io/counting-rust/card.zh-CN.svg)](https://w-world-labs.github.io/counting-rust/)
 
 [下载程序](https://github.com/W-World-Labs/counting-rust/releases/latest) · [部署与运维](OPERATIONS.md) · [分享使用案例](https://github.com/W-World-Labs/counting-rust/issues/new?template=showcase.md) · [MIT](LICENSE)
 

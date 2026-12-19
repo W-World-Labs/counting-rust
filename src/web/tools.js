@@ -72,7 +72,11 @@ function countingTools(root, {tag, point, points, publicReport, snapshot, demo =
     dialog.innerHTML = `<h2 id="cardHeading">${t('公开统计快照','Public report snapshot')}</h2>
       <canvas width="1200" height="630"></canvas>
       <p>${t('当前报告的静态图片，仅包含汇总数据和项目名称。','A static image of the current report with its name and aggregate metrics.')}</p>
-      <div class="kitRow"><button id="saveCard">${t('下载 PNG','Download PNG')}</button>
+      <label for="cardCode">GitHub README · Markdown</label>
+      <textarea id="cardCode" readonly rows="3" spellcheck="false"></textarea>
+      <p>${t('把下载的 PNG 放在 README 同目录，再粘贴 Markdown。更新数据时需替换图片。','Place the downloaded PNG beside your README and paste the Markdown. Replace the image to refresh the stats.')}</p>
+      <div class="kitRow"><button id="copyCard">${t('复制卡片链接','Copy card link')}</button>
+      <button id="saveCard">${t('下载 PNG','Download PNG')}</button>
       <button id="sendCard" hidden>${t('分享图片','Share image')}</button>
       <button id="closeCard">${t('关闭','Close')}</button></div><p role="status"></p>`
     root.append(dialog)
@@ -103,6 +107,22 @@ function countingTools(root, {tag, point, points, publicReport, snapshot, demo =
     text(new Date(data.time).toISOString().slice(0,16).replace('T',' ')+' UTC',70,568,25,'#b3b6c0')
     text(t('访问统计快照','ANALYTICS SNAPSHOT'),790,568,25,'#ff857e')
     const save = find('saveCard'), send = find('sendCard')
+    const filename = 'counting-' + tag + (point ? '-' + point : '') + '.png'
+    const target = demo ? 'https://w-world-labs.github.io/counting-rust/' :
+      origin + '/r/' + tag + (point ? '?point=' + point : '')
+    const snippet = find('cardCode')
+    snippet.value = '[![Counting · ' + title + '](./' + filename + ')](' + target + ')'
+    find('copyCard').onclick = async () => {
+      const message = dialog.querySelector('[role=status]')
+      try {
+        await navigator.clipboard.writeText(snippet.value)
+        message.textContent = t('已复制 Markdown','Markdown copied')
+      } catch {
+        snippet.focus()
+        snippet.select()
+        message.textContent = t('请按 Ctrl+C 或 ⌘C 复制','Press Ctrl+C or ⌘C to copy')
+      }
+    }
     save.disabled = true
     let url
     dialog.onclose = () => {
@@ -122,7 +142,7 @@ function countingTools(root, {tag, point, points, publicReport, snapshot, demo =
       save.disabled = false
       save.onclick = () => {
         const a = document.createElement('a')
-        a.download = 'counting-' + tag + '.png'
+        a.download = filename
         a.href = url
         a.click()
       }
